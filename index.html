@@ -88,6 +88,11 @@
     color: #cfe3d8; white-space: pre; pointer-events: none;
   }
 
+  #end-card { position: fixed; inset: 0; z-index: 35; display: none; align-items: center; justify-content: center; background: rgba(3,7,12,0.55); padding: 20px; }
+  #end-card .panel { width: min(430px, 92vw); background: rgba(10,17,28,0.94); border: 1px solid rgba(230,196,110,0.6); border-radius: 16px; padding: 22px 22px 18px; text-align: center; box-shadow: 0 18px 60px rgba(0,0,0,0.55); }
+  #end-card h2 { font-size: 17px; letter-spacing: 0.08em; color: #f6ead0; margin-bottom: 12px; }
+  #end-card .body { font-size: 12.5px; line-height: 1.9; color: rgba(238,241,247,0.85); margin-bottom: 18px; }
+  .end-btn { width: min(320px, 80vw); height: 56px; border-radius: 14px; padding: 0; font-size: 15px; font-weight: 700; letter-spacing: 0.06em; color: #f6ead0; background: rgba(12,22,36,0.9); border: 1px solid rgba(230,196,110,0.65); cursor: pointer; }
   #title-screen {
     position: fixed; inset: 0; z-index: 40;
     display: flex; flex-direction: column; align-items: center;
@@ -118,7 +123,15 @@
   <div class="title-menu">
     <button id="btn-start" class="title-btn" type="button">はじめから</button>
   </div>
-  <p class="title-ver">sea-1.4</p>
+  <p class="title-ver">sea-1.5</p>
+</div>
+
+<div id="end-card">
+  <div class="panel">
+    <h2 id="end-title"></h2>
+    <div class="body" id="end-body"></div>
+    <button id="btn-next-stage" class="end-btn" type="button">次のお盆へ</button>
+  </div>
 </div>
 
 <div class="hud-top">
@@ -234,10 +247,27 @@
   var shoreF = new Float32Array(NCELL);   // 水セル: 岸への近さ 0..1 / 陸セル: 陸の深さ(セル数)
   var noiseC = new Float32Array(NCELL);
   var landBase = new Float32Array(NCELL * 3); // 陸セルの素の色（昼の値）
-  var islands = cart.islands.map(function (s) {
-    return { x: s.x, y: s.y, r: s.radius, village: !!s.hasVillage, lanterns: s.lanternCount || 0, port: !!s.port, name: s.name || '' };
-  });
-  (function buildTerrain() {
+  function mapIslands(list) {
+    return list.map(function (s) {
+      return { x: s.x, y: s.y, r: s.radius, village: !!s.hasVillage, lanterns: s.lanternCount || 0, port: !!s.port, name: s.name || '' };
+    });
+  }
+  var islands = mapIslands(cart.islands);
+
+  // ================= ステージ定義（文明栄衰編） =================
+  var STAGES = [
+    { id: 'tutorial', label: 'チュートリアル', title: '灯りの港', houses: true, camp: false, port: true, canCollapse: false, islands: cart.islands },
+    { id: 'stage1', label: '第一期', title: '移動する人々', houses: false, camp: true, port: false, canCollapse: true,
+      islands: [
+        { x: 26, y: 30, radius: 13, hasVillage: true, lanternCount: 5, port: false, name: '大河のほとり' },
+        { x: 49, y: 19, radius: 7, hasVillage: true, lanternCount: 3, port: false, name: '東の草原' },
+        { x: 50, y: 48, radius: 5, hasVillage: false, lanternCount: 0, port: false, name: '南の小島' }
+      ] }
+  ];
+  var curStage = STAGES[0], stageIdx = 0;
+  var stageEnded = false, stageStartYear = 1, stagePeakPop = 0, lowPopTime = 0;
+  function buildTerrain() {
+    land.fill(0);
     var gx, gy, i, isl, dx, dy, d, edge;
     for (gy = 0; gy < GH; gy++) for (gx = 0; gx < GW; gx++) {
       i = gy * GW + gx;
@@ -286,7 +316,8 @@
       }
       landBase[i * 3] = r; landBase[i * 3 + 1] = g; landBase[i * 3 + 2] = b;
     }
-  })();
+  }
+  buildTerrain();
   function isLandCell(gx, gy) {
     if (gx < 0 || gy < 0 || gx >= GW || gy >= GH) return true;
     return land[gy * GW + gx] === 1;
@@ -410,15 +441,18 @@
 
   // ================= 集落・灯り・家・木（カートリッジから配置） =================
   var lanterns = [], houses = [], trees = [];
-  var portIsland = islands[0];
-  for (var ii = 0; ii < islands.length; ii++) if (islands[ii].port) portIsland = islands[ii];
-  // 港: 港島の中心から盆の中心へ向かった岸の沖
-  var portPos = (function () {
+  var portIsland = null, portPos = { x: 0, y: 0 };
+  function computePort() {
+    portIsland = islands[0];
+    for (var ii = 0; ii < islands.length; ii++) if (islands[ii].port) portIsland = islands[ii];
     var dx = GW / 2 - portIsland.x, dy = GH / 2 - portIsland.y;
     var d = Math.sqrt(dx * dx + dy * dy) || 1;
-    return { x: portIsland.x + (dx / d) * (portIsland.r + 2.2), y: portIsland.y + (dy / d) * (portIsland.r + 2.2) };
-  })();
-  islands.forEach(function (isl, k) {
+    portPos = { x: portIsland.x + (dx / d) * (portIsland.r + 2.2), y: portIsland.y + (dy / d) * (portIsland.r + 2.2) };
+  }
+  computePort();
+  function buildVillageProps() {
+    lanterns = []; houses = []; trees = [];
+    islands.forEach(function (isl, k) {
     if (!isl.village) return;
     var j, ang, rr;
     for (j = 0; j < isl.lanterns; j++) {
@@ -426,7 +460,7 @@
       rr = isl.r * (0.52 + rnd() * 0.22);
       lanterns.push({ x: isl.x + Math.cos(ang) * rr, y: isl.y + Math.sin(ang) * rr, phase: rnd() * Math.PI * 2, lit: 0 });
     }
-    var nh = isl.r >= 7 ? 3 : 2;
+    var nh = curStage.houses ? (isl.r >= 7 ? 3 : 2) : 0;
     for (j = 0; j < nh; j++) {
       ang = rnd() * Math.PI * 2; rr = isl.r * (0.18 + rnd() * 0.3);
       houses.push({ x: isl.x + Math.cos(ang) * rr, y: isl.y + Math.sin(ang) * rr, s: 0.8 + rnd() * 0.5, roof: rnd() * 0.5 });
@@ -438,11 +472,13 @@
       if (!isLandCell(Math.round(tx), Math.round(ty))) continue;
       trees.push({ x: tx, y: ty, s: 0.6 + rnd() * 0.8 });
     }
-  });
+    });
+  }
+  buildVillageProps();
 
   // ================= 人の層（文明栄衰編 step1: 棒人間・人口・年代記） =================
   var YEAR_SEC = 12; // 1年 = 12秒（昼夜サイクル180秒 = 15年）
-  function simYear() { return 1 + Math.floor(simTime / YEAR_SEC); }
+  function simYear() { return 1 + Math.floor((simTime || 0) / YEAR_SEC); }
   var chronicle = [];
   var chronicleDiv = document.getElementById('chronicle');
   function addChronicle(text) {
@@ -458,16 +494,25 @@
   }
   var SETTLE_COLORS = ['#ffd9a0', '#a8d8ff', '#ffc4b8', '#c2f0c2'];
   var settlements = [];
-  islands.forEach(function (isl) {
-    if (!isl.village) return;
-    settlements.push({
-      isl: isl, name: isl.name || '集落', color: SETTLE_COLORS[settlements.length % SETTLE_COLORS.length],
-      pop: isl.port ? 14 : 9, peak: isl.port ? 14 : 9, omen: 0, omenTold: false, hardshipTold: -1e9,
-      houses: houses.filter(function (h) { var dx = h.x - isl.x, dy = h.y - isl.y; return dx * dx + dy * dy < isl.r * isl.r; }),
-      lanternN: isl.lanterns || 0
+  function buildSettlements(logStart) {
+    settlements = []; people = []; milestoneIdx = 0;
+    islands.forEach(function (isl) {
+      if (!isl.village) return;
+      var base = isl.port ? 14 : (curStage.camp ? 11 : 9);
+      settlements.push({
+        isl: isl, name: isl.name || '集落', color: SETTLE_COLORS[settlements.length % SETTLE_COLORS.length],
+        pop: base, peak: base, omen: 0, omenTold: false, hardshipTold: -1e9,
+        houses: houses.filter(function (h) { var dx = h.x - isl.x, dy = h.y - isl.y; return dx * dx + dy * dy < isl.r * isl.r; }),
+        lanternN: isl.lanterns || 0
+      });
     });
-  });
-  function settleCapacity(S) { return 24 + S.houses.length * 7 + S.lanternN * 2; }
+    settlements.forEach(function (S) {
+      var n = Math.round(S.pop);
+      for (var i = 0; i < n; i++) spawnPerson(S);
+      if (logStart) addChronicle(curStage.camp ? S.name + 'に人々の営みが始まった' : S.name + 'に集落が生まれた');
+    });
+  }
+  function settleCapacity(S) { return curStage.camp ? 18 + S.lanternN * 5 + S.houses.length * 7 : 24 + S.houses.length * 7 + S.lanternN * 2; }
   var people = [];
   function spawnPerson(S) {
     var a = rnd() * Math.PI * 2, rr = S.isl.r * (0.15 + rnd() * 0.55);
@@ -476,11 +521,7 @@
     P.tx = P.x; P.ty = P.y;
     people.push(P);
   }
-  settlements.forEach(function (S) {
-    var n = Math.round(S.pop);
-    for (var i = 0; i < n; i++) spawnPerson(S);
-    addChronicle(S.name + 'に集落が生まれた');
-  });
+  buildSettlements(true);
   function totalPop() { var t = 0; for (var i = 0; i < settlements.length; i++) t += settlements[i].pop; return t; }
   var POP_MILESTONES = [30, 45, 60, 80, 100], milestoneIdx = 0;
   function updatePeople(dt) {
@@ -566,6 +607,64 @@
     }
   }
 
+  // ================= ステージ遷移と終わりの判定（文明栄衰編 step2） =================
+  var endCard = document.getElementById('end-card');
+  var endTitle = document.getElementById('end-title');
+  var endBody = document.getElementById('end-body');
+  var btnNext = document.getElementById('btn-next-stage');
+  function loadStage(idx, logIt) {
+    stageIdx = idx; curStage = STAGES[idx];
+    islands = mapIslands(curStage.islands);
+    computePort();
+    buildTerrain();
+    buildVillageProps();
+    buildNodes();
+    buildBoats();
+    hPrev.fill(0); hCur.fill(0); hNext.fill(0);
+    bridge.prosperity = 0.5; bridge.calmness = 0.5; bridge.waveEnergy = 0;
+    stageEnded = false; stagePeakPop = 0; lowPopTime = 0;
+    stageStartYear = simYear();
+    document.getElementById('basin-title').textContent = curStage.title;
+    if (logIt) addChronicle('―― ' + curStage.label + '「' + curStage.title + '」 ――');
+    buildSettlements(!!logIt);
+    stagePeakPop = totalPop();
+  }
+  function endStage(kind, cause) {
+    if (stageEnded) return;
+    stageEnded = true;
+    var kindLabel = kind === 'flourish' ? '繁栄' : (kind === 'expand' ? '広がり' : '衰亡');
+    var years = Math.max(1, simYear() - stageStartYear + 1);
+    addChronicle('【' + kindLabel + '】' + curStage.title + 'の時代が終わった ― ' + cause);
+    endTitle.textContent = curStage.label + '「' + curStage.title + '」 ― ' + kindLabel;
+    var recent = chronicle.slice(-3).map(function (c) { return c.year + '年 ' + c.text; }).join('<br>');
+    endBody.innerHTML = '経過 ' + years + ' 年／最盛期の人口 ' + Math.round(stagePeakPop) + ' 人<br>' + cause + '<br><br>' + recent;
+    btnNext.textContent = stageIdx + 1 < STAGES.length ? '次のお盆へ ― ' + STAGES[stageIdx + 1].label + '「' + STAGES[stageIdx + 1].title + '」' : 'この盆を見続ける';
+    endCard.style.display = 'flex';
+  }
+  btnNext.addEventListener('click', function () {
+    endCard.style.display = 'none';
+    if (stageIdx + 1 < STAGES.length) loadStage(stageIdx + 1, true);
+  });
+  function checkStageEnd(dt) {
+    if (!started || stageEnded) return;
+    var tot = totalPop();
+    if (tot > stagePeakPop) stagePeakPop = tot;
+    if (curStage.id === 'tutorial') {
+      if (bridge.prosperity >= 0.95) endStage('flourish', '集落は栄え、灯りが盆の隅々まで届いた');
+      return;
+    }
+    if (stagePeakPop >= 55 && settlements.every(function (S) { return S.peak >= 18; })) {
+      endStage('expand', '人々は盆の端まで広がり、世界は盆を超え始めた');
+      return;
+    }
+    if (curStage.canCollapse && stagePeakPop >= 20) {
+      if (settlements.every(function (S) { return S.pop <= 2.5; })) {
+        lowPopTime += dt;
+        if (lowPopTime > 6) endStage('collapse', '人々は盆から姿を消した');
+      } else lowPopTime = 0;
+    }
+  }
+
   function updateLanterns(dt, pal) {
     var night = pal.night;
     var base = Math.max(0, Math.min(1, night * 1.2 + bridge.calmness * 0.16 - 0.10));
@@ -593,8 +692,9 @@
     return true;
   }
   var nodes = [];
-  (function buildNodes() {
-    nodes.push({ x: portPos.x, y: portPos.y, kind: 'port' });
+  function buildNodes() {
+    nodes = [];
+    if (curStage.port) nodes.push({ x: portPos.x, y: portPos.y, kind: 'port' });
     islands.forEach(function (isl) {
       if (isl === portIsland) return;
       var dx = GW / 2 - isl.x, dy = GH / 2 - isl.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -611,7 +711,8 @@
         if (segClear(nodes[a].x, nodes[a].y, nodes[b].x, nodes[b].y)) nodes[a].next.push(b);
       }
     }
-  })();
+  }
+  buildNodes();
   function nearestNode(x, y) {
     var best = 0, bd = 1e9;
     for (var i = 0; i < nodes.length; i++) {
@@ -621,12 +722,14 @@
     return best;
   }
   var boats = [];
-  (function buildBoats() {
+  function buildBoats() {
+    boats = [];
     var outDx = portPos.x - portIsland.x, outDy = portPos.y - portIsland.y;
     var outD = Math.sqrt(outDx * outDx + outDy * outDy) || 1;
     var tanX = -outDy / outD, tanY = outDx / outD; // 岸に沿う方向
-    for (var i = 0; i < cart.boats.initialCount; i++) {
-      var along = (i - (cart.boats.initialCount - 1) / 2) * 1.35;
+    var boatN = curStage.port ? cart.boats.initialCount : 0;
+    for (var i = 0; i < boatN; i++) {
+      var along = (i - (boatN - 1) / 2) * 1.35;
       var dock = { x: portPos.x + tanX * along, y: portPos.y + tanY * along };
       var startSailing = i < 2;
       var startNode = startSailing ? nodes[(i * 3 + 2) % nodes.length] : nodes[0];
@@ -641,7 +744,8 @@
         checkT: rnd() * 2
       });
     }
-  })();
+  }
+  buildBoats();
   function desiredOut() {
     return 1 + Math.round(bridge.prosperity * (boats.length - 1));
   }
@@ -888,6 +992,7 @@
         ctx.fillRect(sx - s * 0.13, sy - s * 0.05, s * 0.26, s * 0.24);
       }
     }
+    if (curStage.port) {
     // 港の桟橋
     ctx.strokeStyle = 'rgba(74, 54, 38, 0.9)';
     ctx.lineWidth = Math.max(2, cellPx * 0.22);
@@ -910,6 +1015,7 @@
     if (sprReady(SPR.lanternPost)) {
       var lpH = cellPx * 1.9, lpW = lpH * SPR.lanternPost.naturalWidth / SPR.lanternPost.naturalHeight;
       ctx.drawImage(SPR.lanternPost, g2sX(portPos.x) - lpW / 2, g2sY(portPos.y) - lpH, lpW, lpH);
+    }
     }
     // 灯り（集落）
     for (i = 0; i < lanterns.length; i++) {
@@ -1041,7 +1147,7 @@
   var STEP = 1 / 120;
   function getState(litCount) {
     return {
-      version: 'sea-1.4',
+      version: 'sea-1.5',
       started: started,
       basinId: cart.basinId,
       simTime: Math.round(simTime * 10) / 10,
@@ -1059,6 +1165,9 @@
       settlements: settlements.map(function (S) { return { name: S.name, pop: Math.round(S.pop * 10) / 10, peak: Math.round(S.peak * 10) / 10 }; }),
       peopleShown: people.length,
       chronicle: chronicle.slice(-8),
+      stage: curStage.id,
+      stageEnded: stageEnded,
+      stagePeakPop: Math.round(stagePeakPop),
       boats: boats.map(function (B) { return B.state; }),
       litLanterns: litCount,
       totalLanterns: lanterns.length,
@@ -1104,6 +1213,7 @@
     lastLit = updateLanterns(dt, paletteNow);
     updateBoats(dt);
     updatePeople(dt);
+    checkStageEnd(dt);
     updateAudio(dtReal);
     renderWater(paletteNow);
     renderWorld(paletteNow);
@@ -1140,6 +1250,10 @@
     setTilt: function (x, y) { tiltManual = true; tiltTarget.x = x; tiltTarget.y = y; },
     releaseTilt: function () { tiltManual = false; tiltTarget.x = 0; tiltTarget.y = 0; },
     setPhase: function (p) { dayPhase = ((p % 1) + 1) % 1; },
+    debugSetProsperity: function (v) { bridge.prosperity = Math.max(0, Math.min(1, v)); },
+    debugKillPop: function () { settlements.forEach(function (S) { S.pop = 2; }); },
+    debugSetPop: function (v) { settlements.forEach(function (S) { S.pop = v; if (S.peak < v) S.peak = v; }); },
+    debugEndStage: function () { return stageEnded; },
     setTimeScale: function (s) { timeScale = Math.max(0.1, Math.min(30, s)); },
     boats: function () { return boats.map(function (B) { return { x: Math.round(B.x * 10) / 10, y: Math.round(B.y * 10) / 10, state: B.state }; }); }
   };
