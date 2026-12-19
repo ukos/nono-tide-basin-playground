@@ -123,7 +123,7 @@
   <div class="title-menu">
     <button id="btn-start" class="title-btn" type="button">はじめから</button>
   </div>
-  <p class="title-ver">sea-2.1</p>
+  <p class="title-ver">sea-2.2</p>
 </div>
 
 <div id="end-card">
@@ -322,6 +322,17 @@
         { x: 13, y: 50, radius: 9, hasVillage: true, lanternCount: 4, port: false, name: '南西の都' },
         { x: 51, y: 50, radius: 9, hasVillage: true, lanternCount: 4, port: false, name: '南東の都' },
         { x: 32, y: 10, radius: 4, hasVillage: true, lanternCount: 2, port: false, name: '北の村' }
+      ] },
+    { id: 'stage7', label: '第七期', title: '大航海', houses: true, camp: false, port: true, canCollapse: true, farm: false, trade: true,
+      tradePairs: [[0, 1], [0, 2], [1, 2]], voyage: true, colonyIslands: [3, 4],
+      expandPop: 240, expandEach: 18,
+      causeExpand: '探検船は海を渡り、新天地に人々の暮らしが根を張った。世界は盆の外へ大きく広がった',
+      islands: [
+        { x: 13, y: 20, radius: 9, hasVillage: true, lanternCount: 6, port: true, name: '西の港都' },
+        { x: 16, y: 44, radius: 10, hasVillage: true, lanternCount: 5, port: false, name: '西の都' },
+        { x: 33, y: 30, radius: 7, hasVillage: true, lanternCount: 4, port: false, name: '島国の都' },
+        { x: 50, y: 16, radius: 8, hasVillage: false, lanternCount: 0, port: false, name: '北の新天地' },
+        { x: 52, y: 44, radius: 9, hasVillage: false, lanternCount: 0, port: false, name: '南の新天地' }
       ] }
   ];
   var curStage = STAGES[0], stageIdx = 0;
@@ -574,31 +585,32 @@
     return picked;
   }
   var farmToldGlobal = false;
+  function makeSettlement(isl, base, logIt) {
+    var S = {
+      isl: isl, name: isl.name || '集落', color: SETTLE_COLORS[settlements.length % SETTLE_COLORS.length],
+      pop: base, peak: base, omen: 0, omenTold: false, hardshipTold: -1e9, empire: false, empireTimer: 0, warT: 0,
+      houses: houses.filter(function (h) { var dx = h.x - isl.x, dy = h.y - isl.y; return dx * dx + dy * dy < isl.r * isl.r; }),
+      lanternN: isl.lanterns || 0
+    };
+    settlements.push(S);
+    if (curStage.farm) { S.maxFields = 10; S.fieldCount = 0; S.fieldCells = pickFieldCells(S); }
+    var n = Math.round(base);
+    for (var i = 0; i < n; i++) spawnPerson(S);
+    if (logIt) addChronicle(curStage.camp ? S.name + 'に人々の営みが始まった' : S.name + 'に集落が生まれた');
+    return S;
+  }
   function buildSettlements(logStart) {
     settlements = []; people = []; milestoneIdx = 0; farmToldGlobal = false;
     islands.forEach(function (isl) {
       if (!isl.village) return;
       var base = isl.port ? 14 : (curStage.camp ? 11 : 9);
-      settlements.push({
-        isl: isl, name: isl.name || '集落', color: SETTLE_COLORS[settlements.length % SETTLE_COLORS.length],
-        pop: base, peak: base, omen: 0, omenTold: false, hardshipTold: -1e9, empire: false, empireTimer: 0, warT: 0,
-        houses: houses.filter(function (h) { var dx = h.x - isl.x, dy = h.y - isl.y; return dx * dx + dy * dy < isl.r * isl.r; }),
-        lanternN: isl.lanterns || 0
-      });
-      if (curStage.farm) {
-        var S = settlements[settlements.length - 1];
-        S.maxFields = 10; S.fieldCount = 0; S.fieldCells = pickFieldCells(S);
-      }
-    });
-    settlements.forEach(function (S) {
-      var n = Math.round(S.pop);
-      for (var i = 0; i < n; i++) spawnPerson(S);
-      if (logStart) addChronicle(curStage.camp ? S.name + 'に人々の営みが始まった' : S.name + 'に集落が生まれた');
+      makeSettlement(isl, base, logStart);
     });
   }
   function settleCapacity(S) {
     var cap = curStage.camp ? 18 + S.lanternN * 5 + S.houses.length * 7 : 24 + S.houses.length * 7 + S.lanternN * 2;
     if (S.fieldCount) cap += Math.floor(S.fieldCount) * 4;
+    if (S.outpost) cap += 20;
     return cap;
   }
   var people = [];
@@ -725,6 +737,7 @@
     settlements.forEach(function (S, i) { S.isCapital = (curStage.capitalIdx || []).indexOf(i) >= 0; S.walled = false; });
     buildTrade();
     buildEmpire();
+    buildVoyage();
     stagePeakPop = totalPop();
   }
   function endStage(kind, cause) {
@@ -971,6 +984,77 @@
       ctx.moveTo(sx - s * 0.7, sy - s * 0.3); ctx.lineTo(sx + s * 0.7, sy - s * 0.3);
       ctx.stroke();
     });
+  }
+  var voyageShip = null, voyageCooldown = 0, coloniesFounded = 0;
+  function buildVoyage() {
+    voyageShip = null; voyageCooldown = 5; coloniesFounded = 0;
+    (curStage.colonyIslands || []).forEach(function (ii) { if (islands[ii]) islands[ii].colonized = false; });
+  }
+  function updateVoyage(dt) {
+    if (!curStage.voyage) return;
+    if (voyageCooldown > 0) voyageCooldown -= dt;
+    if (voyageShip) {
+      var tb = voyageShip;
+      var dx = tb.tx - tb.x, dy = tb.ty - tb.y, d = Math.hypot(dx, dy);
+      var step = 3.0 * dt;
+      if (d <= step) {
+        if (tb.phase === 'out') {
+          var S = makeSettlement(tb.isl, 8, false);
+          S.outpost = true;
+          coloniesFounded++;
+          addChronicle('探検船が ' + tb.isl.name + ' に着き、植民地が生まれた');
+          tb.phase = 'back';
+          var home = shorePoint(tb.from.isl, tb.isl);
+          tb.tx = home.x; tb.ty = home.y;
+        } else {
+          voyageShip = null; voyageCooldown = 10;
+        }
+      } else {
+        tb.heading = Math.atan2(dy, dx);
+        tb.x += dx / d * step; tb.y += dy / d * step;
+      }
+      return;
+    }
+    if (voyageCooldown > 0) return;
+    var target = null;
+    (curStage.colonyIslands || []).forEach(function (ii) {
+      var isl = islands[ii];
+      if (isl && !isl.colonized && !target) target = isl;
+    });
+    if (!target) return;
+    var launcher = null;
+    settlements.forEach(function (S) { if (S.isl.port && S.pop >= 55) launcher = S; });
+    if (!launcher) return;
+    target.colonized = true;
+    var start = shorePoint(launcher.isl, target);
+    var dest = shorePoint(target, launcher.isl);
+    voyageShip = { from: launcher, isl: target, x: start.x, y: start.y, tx: dest.x, ty: dest.y, phase: 'out', heading: 0 };
+    addChronicle(launcher.name + ' から探検船が出た');
+  }
+  function renderVoyageShip(pal) {
+    if (!voyageShip) return;
+    var tb = voyageShip;
+    var sx = g2sX(tb.x), sy = g2sY(tb.y);
+    var bob = sampleH(tb.x, tb.y);
+    ctx.save();
+    ctx.translate(sx, sy + bob * cellPx * 0.55);
+    ctx.rotate(tb.heading + Math.PI / 2);
+    var bl = cellPx * 1.9;
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.beginPath(); ctx.ellipse(0, bl * 0.16, bl * 0.30, bl * 0.52, 0, 0, Math.PI * 2); ctx.fill();
+    if (sprReady(SPR.boat)) {
+      var btH = bl * 2.0, btW = btH * SPR.boat.naturalWidth / SPR.boat.naturalHeight;
+      ctx.drawImage(SPR.boat, -btW / 2, -btH / 2, btW, btH);
+    } else {
+      ctx.fillStyle = '#4a3421';
+      ctx.beginPath();
+      ctx.moveTo(0, -bl * 0.55); ctx.lineTo(bl * 0.26, bl * 0.18); ctx.lineTo(bl * 0.18, bl * 0.5);
+      ctx.lineTo(-bl * 0.18, bl * 0.5); ctx.lineTo(-bl * 0.26, bl * 0.18);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(240, 235, 220, 0.95)';
+    ctx.beginPath(); ctx.moveTo(0, -bl * 0.52); ctx.lineTo(0, bl * 0.12); ctx.lineTo(bl * 0.44, bl * 0.12); ctx.closePath(); ctx.fill();
+    ctx.restore();
   }
   function checkStageEnd(dt) {
     if (!started || stageEnded) return;
@@ -1410,6 +1494,7 @@
     // 人々（棒人間）
     drawPeople(pal);
     renderTradeBoat(pal);
+    renderVoyageShip(pal);
     renderWarMark();
     renderPlagueMarks();
     // 舟
@@ -1551,7 +1636,7 @@
   var STEP = 1 / 120;
   function getState(litCount) {
     return {
-      version: 'sea-2.1',
+      version: 'sea-2.2',
       started: started,
       basinId: cart.basinId,
       simTime: Math.round(simTime * 10) / 10,
@@ -1572,6 +1657,7 @@
       walled: settlements.filter(function (X) { return X.walled; }).length,
       plague: settlements.filter(function (X) { return X.plagueT > 0; }).length,
       market: settlements.some(function (X) { return !!X.marketTold; }),
+      voyage: { colonies: coloniesFounded, sailing: !!voyageShip },
       settlements: settlements.map(function (S) { return { name: S.name, pop: Math.round(S.pop * 10) / 10, peak: Math.round(S.peak * 10) / 10, fields: Math.floor(S.fieldCount || 0) }; }),
       peopleShown: people.length,
       chronicle: chronicle.slice(-8),
@@ -1631,6 +1717,7 @@
     updateWalls(dt);
     updatePlague(dt);
     updateMarket(dt);
+    updateVoyage(dt);
     checkStageEnd(dt);
     updateAudio(dtReal);
     renderWater(paletteNow);
@@ -1676,6 +1763,7 @@
     debugSetPop: function (v) { settlements.forEach(function (S) { S.pop = v; if (S.peak < v) S.peak = v; }); },
     debugForceWar: function () { tension = 1; },
     debugStartPlague: function (i) { if (settlements[i]) startPlague(settlements[i], false); },
+    debugLaunchVoyage: function () { settlements.forEach(function (S) { if (S.isl.port) S.pop = Math.max(S.pop, 58); }); voyageCooldown = 0; },
     debugSetPopEach: function (arr) { settlements.forEach(function (S, i) { if (arr[i] != null) { S.pop = arr[i]; if (S.peak < arr[i]) S.peak = arr[i]; } }); },
     debugEndStage: function () { return stageEnded; },
     setTimeScale: function (s) { timeScale = Math.max(0.1, Math.min(30, s)); },
