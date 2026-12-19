@@ -132,7 +132,7 @@
     <button id="btn-continue" class="title-btn" type="button" style="display:none">つづきから</button>
     <button id="btn-history" class="title-btn" type="button">歴史を読む</button>
   </div>
-  <p class="title-ver">sea-2.8</p>
+  <p class="title-ver">sea-2.9</p>
 </div>
 
 <div id="end-card">
@@ -411,7 +411,7 @@
   var landBase = new Float32Array(NCELL * 3); // 陸セルの素の色（昼の値）
   function mapIslands(list) {
     return list.map(function (s) {
-      return { x: s.x, y: s.y, r: s.radius, village: !!s.hasVillage, lanterns: s.lanternCount || 0, port: !!s.port, name: s.name || '' };
+      return { x: s.x, y: s.y, r: s.radius, village: !!s.hasVillage, lanterns: s.lanternCount || 0, port: !!s.port, name: s.name || '', river: s.river || null, grass: !!s.grass, hills: s.hills || null, mine: !!s.mine };
     });
   }
   var islands = mapIslands(cart.islands);
@@ -422,8 +422,8 @@
     { id: 'stage1', label: '第一期', title: '移動する人々', houses: false, camp: true, port: false, canCollapse: true,
       expandPop: 55, expandEach: 18,
       islands: [
-        { x: 26, y: 30, radius: 13, hasVillage: true, lanternCount: 5, port: false, name: '大河のほとり' },
-        { x: 49, y: 19, radius: 7, hasVillage: true, lanternCount: 3, port: false, name: '東の草原' },
+        { x: 26, y: 30, radius: 13, hasVillage: true, lanternCount: 5, port: false, name: '大河のほとり', river: { pts: [[16, 19], [22, 25], [26, 30], [32, 37], [35, 42]], w: 2.1 } },
+        { x: 49, y: 19, radius: 7, hasVillage: true, lanternCount: 3, port: false, name: '東の草原', grass: true },
         { x: 50, y: 48, radius: 5, hasVillage: false, lanternCount: 0, port: false, name: '南の小島' }
       ] },
     { id: 'stage2', label: '第二期', title: '農耕と定住', houses: true, camp: false, port: false, canCollapse: true, farm: true,
@@ -431,15 +431,15 @@
       causeExpand: '畑は盆を埋め、村々は実りを蓄えた。人々の暮らしは次の地平へ広がっていく',
       islands: [
         { x: 23, y: 31, radius: 15, hasVillage: true, lanternCount: 6, port: false, name: '平野の村' },
-        { x: 47, y: 19, radius: 9, hasVillage: true, lanternCount: 4, port: false, name: '丘の村' },
+        { x: 47, y: 19, radius: 9, hasVillage: true, lanternCount: 4, port: false, name: '丘の村', hills: [[-2.5, -1, 3.6], [2.5, 2, 3.0]] },
         { x: 48, y: 47, radius: 5, hasVillage: false, lanternCount: 0, port: false, name: '南の小島' }
       ] },
     { id: 'stage3', label: '第三期', title: '都市国家', houses: true, camp: false, port: false, canCollapse: true, farm: true, trade: true,
       expandPop: 120, expandEach: 35,
       causeExpand: '都市は交易で結ばれ、人々の世界は盆の外へと広がり始めた',
       islands: [
-        { x: 19, y: 29, radius: 15, hasVillage: true, lanternCount: 7, port: false, name: '川辺の都市' },
-        { x: 47, y: 25, radius: 11, hasVillage: true, lanternCount: 5, port: false, name: '丘の都市' },
+        { x: 19, y: 29, radius: 15, hasVillage: true, lanternCount: 7, port: false, name: '川辺の都市', river: { pts: [[13, 15], [16, 22], [19, 29], [23, 35], [28, 41], [30, 45]], w: 1.9 } },
+        { x: 47, y: 25, radius: 11, hasVillage: true, lanternCount: 5, port: false, name: '丘の都市', hills: [[-3, -2, 4.2], [3, 2, 3.4], [0, 4.5, 2.8]] },
         { x: 33, y: 50, radius: 5, hasVillage: true, lanternCount: 2, port: false, name: '川下の村' }
       ] },
     { id: 'stage4', label: '第四期', title: '帝国', houses: true, camp: false, port: false, canCollapse: true, farm: true, trade: true, empire: true,
@@ -497,7 +497,7 @@
       islands: [
         { x: 16, y: 26, radius: 12, hasVillage: true, lanternCount: 7, port: true, name: '西の工業都' },
         { x: 18, y: 50, radius: 9, hasVillage: true, lanternCount: 5, port: false, name: '南の商都' },
-        { x: 38, y: 14, radius: 8, hasVillage: true, lanternCount: 4, port: false, name: '北の炭鉱町' },
+        { x: 38, y: 14, radius: 8, hasVillage: true, lanternCount: 4, port: false, name: '北の炭鉱町', mine: true },
         { x: 48, y: 34, radius: 11, hasVillage: true, lanternCount: 6, port: false, name: '東の大都市' },
         { x: 36, y: 52, radius: 6, hasVillage: true, lanternCount: 3, port: false, name: '島の町' }
       ] },
@@ -544,6 +544,7 @@
   var stageEnded = false, stageStartYear = 1, stagePeakPop = 0, lowPopTime = 0;
   function buildTerrain() {
     land.fill(0);
+    terrainStats.riverCells = 0;
     var gx, gy, i, isl, dx, dy, d, edge;
     for (gy = 0; gy < GH; gy++) for (gx = 0; gx < GW; gx++) {
       i = gy * GW + gx;
@@ -559,6 +560,26 @@
       }
       if (minNorm < 0) { land[i] = 1; shoreF[i] = -minNorm; }
     }
+    // 河: 名前に河のある島には、島を貫く水路を実在させる
+    var riverCells = [];
+    islands.forEach(function (isl) {
+      if (!isl.river) return;
+      var pts = isl.river.pts, hw = isl.river.w / 2;
+      var bx0 = Math.max(0, Math.floor(isl.x - isl.r - 3)), bx1 = Math.min(GW - 1, Math.ceil(isl.x + isl.r + 3));
+      var by0 = Math.max(0, Math.floor(isl.y - isl.r - 3)), by1 = Math.min(GH - 1, Math.ceil(isl.y + isl.r + 3));
+      for (gy = by0; gy <= by1; gy++) for (gx = bx0; gx <= bx1; gx++) {
+        i = gy * GW + gx; if (!land[i]) continue;
+        var px = gx + 0.5, py = gy + 0.5, best = 1e9;
+        for (var sgm = 0; sgm < pts.length - 1; sgm++) {
+          var ax = pts[sgm][0], ay = pts[sgm][1], vx = pts[sgm + 1][0] - ax, vy = pts[sgm + 1][1] - ay;
+          var tt = ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy); tt = Math.max(0, Math.min(1, tt));
+          var ddx = px - (ax + vx * tt), ddy = py - (ay + vy * tt), dd = Math.sqrt(ddx * ddx + ddy * ddy);
+          if (dd < best) best = dd;
+        }
+        if (best < hw) { land[i] = 0; shoreF[i] = 0; riverCells.push(i); terrainStats.riverCells++; }
+        else if (best < hw + 1.3) { shoreF[i] = Math.min(shoreF[i], 0.7); } // 河岸は砂に
+      }
+    });
     // 水セルの岸への近さ（反復緩和で距離を伝播）
     var dist = new Float32Array(NCELL);
     for (i = 0; i < NCELL; i++) dist[i] = land[i] ? 0 : 99;
@@ -592,7 +613,33 @@
       }
       landBase[i * 3] = r; landBase[i * 3 + 1] = g; landBase[i * 3 + 2] = b;
     }
+    // 丘: 地面の色へ起伏の陰影を焼く／草原: 明るい草色へ寄せる
+    islands.forEach(function (isl) {
+      var bx0 = Math.max(0, Math.floor(isl.x - isl.r - 1)), bx1 = Math.min(GW - 1, Math.ceil(isl.x + isl.r + 1));
+      var by0 = Math.max(0, Math.floor(isl.y - isl.r - 1)), by1 = Math.min(GH - 1, Math.ceil(isl.y + isl.r + 1));
+      for (var gy2 = by0; gy2 <= by1; gy2++) for (var gx2 = bx0; gx2 <= bx1; gx2++) {
+        var i2 = gy2 * GW + gx2; if (!land[i2]) continue;
+        if (isl.grass && shoreF[i2] >= 1.1) {
+          landBase[i2 * 3] = landBase[i2 * 3] * 0.4 + 158 * 0.6;
+          landBase[i2 * 3 + 1] = landBase[i2 * 3 + 1] * 0.4 + 170 * 0.6;
+          landBase[i2 * 3 + 2] = landBase[i2 * 3 + 2] * 0.4 + 88 * 0.6;
+        }
+        if (isl.hills) {
+          var hh = 0;
+          for (var hk = 0; hk < isl.hills.length; hk++) {
+            var hx = isl.x + isl.hills[hk][0], hy = isl.y + isl.hills[hk][1], hr = isl.hills[hk][2];
+            var hdx = gx2 + 0.5 - hx, hdy = gy2 + 0.5 - hy, hd = Math.sqrt(hdx * hdx + hdy * hdy);
+            if (hd < hr) hh = Math.max(hh, 1 - hd / hr);
+          }
+          if (hh > 0) {
+            landBase[i2 * 3] += hh * 34; landBase[i2 * 3 + 1] += hh * 30; landBase[i2 * 3 + 2] += hh * 20;
+            if (hh > 0.55) { var hm = (hh - 0.55) * 0.9; landBase[i2 * 3] = landBase[i2 * 3] * (1 - hm) + 128 * hm; landBase[i2 * 3 + 1] = landBase[i2 * 3 + 1] * (1 - hm) + 122 * hm; landBase[i2 * 3 + 2] = landBase[i2 * 3 + 2] * (1 - hm) + 110 * hm; }
+          }
+        }
+      }
+    });
   }
+  var terrainStats = { riverCells: 0 };
   buildTerrain();
   function isLandCell(gx, gy) {
     if (gx < 0 || gy < 0 || gx >= GW || gy >= GH) return true;
@@ -716,7 +763,7 @@
   }
 
   // ================= 集落・灯り・家・木（カートリッジから配置） =================
-  var lanterns = [], houses = [], trees = [];
+  var lanterns = [], houses = [], trees = [], mines = [];
   var portIsland = null, portPos = { x: 0, y: 0 };
   function computePort() {
     portIsland = islands[0];
@@ -727,26 +774,39 @@
   }
   computePort();
   function buildVillageProps() {
-    lanterns = []; houses = []; trees = [];
+    lanterns = []; houses = []; trees = []; mines = [];
     islands.forEach(function (isl, k) {
     if (!isl.village) return;
     var j, ang, rr;
     for (j = 0; j < isl.lanterns; j++) {
-      ang = (j / Math.max(1, isl.lanterns)) * Math.PI * 2 + k * 0.9 + (rnd() - 0.5) * 0.3;
-      rr = isl.r * (0.52 + rnd() * 0.22);
-      lanterns.push({ x: isl.x + Math.cos(ang) * rr, y: isl.y + Math.sin(ang) * rr, phase: rnd() * Math.PI * 2, lit: 0 });
+      for (var lt = 0; lt < 6; lt++) {
+        ang = (j / Math.max(1, isl.lanterns)) * Math.PI * 2 + k * 0.9 + (rnd() - 0.5) * 0.3 + lt * 0.7;
+        rr = isl.r * (0.52 + rnd() * 0.22);
+        var lx = isl.x + Math.cos(ang) * rr, ly = isl.y + Math.sin(ang) * rr;
+        if (isLandCell(Math.round(lx), Math.round(ly))) { lanterns.push({ x: lx, y: ly, phase: rnd() * Math.PI * 2, lit: 0 }); break; }
+      }
     }
     var nh = curStage.houses ? (isl.r >= 7 ? 3 : 2) : 0;
     for (j = 0; j < nh; j++) {
-      ang = rnd() * Math.PI * 2; rr = isl.r * (0.18 + rnd() * 0.3);
-      houses.push({ x: isl.x + Math.cos(ang) * rr, y: isl.y + Math.sin(ang) * rr, s: 0.8 + rnd() * 0.5, roof: rnd() * 0.5 });
+      for (var ht = 0; ht < 8; ht++) {
+        ang = rnd() * Math.PI * 2; rr = isl.r * (0.18 + rnd() * 0.3);
+        var hx2 = isl.x + Math.cos(ang) * rr, hy2 = isl.y + Math.sin(ang) * rr;
+        if (isLandCell(Math.round(hx2), Math.round(hy2))) { houses.push({ x: hx2, y: hy2, s: 0.8 + rnd() * 0.5, roof: rnd() * 0.5 }); break; }
+      }
     }
-    var nt = Math.floor(isl.r * 1.6);
+    var nt = isl.grass ? 0 : Math.floor(isl.r * 1.6);
     for (j = 0; j < nt; j++) {
       ang = rnd() * Math.PI * 2; rr = isl.r * (0.3 + rnd() * 0.6);
       var tx = isl.x + Math.cos(ang) * rr, ty = isl.y + Math.sin(ang) * rr;
       if (!isLandCell(Math.round(tx), Math.round(ty))) continue;
       trees.push({ x: tx, y: ty, s: 0.6 + rnd() * 0.8 });
+    }
+    if (isl.mine) {
+      var mangs = [-0.8, -1.6, 0.2, -2.4, 1.2];
+      for (var mi = 0; mi < mangs.length; mi++) {
+        var mx2 = isl.x + Math.cos(mangs[mi]) * isl.r * 0.52, my2 = isl.y + Math.sin(mangs[mi]) * isl.r * 0.52;
+        if (isLandCell(Math.round(mx2), Math.round(my2))) { mines.push({ x: mx2, y: my2 }); break; }
+      }
     }
     });
   }
@@ -824,6 +884,7 @@
   var people = [];
   function spawnPerson(S) {
     var a = rnd() * Math.PI * 2, rr = S.isl.r * (0.15 + rnd() * 0.55);
+    for (var st = 0; st < 8 && !isLandCell(Math.round(S.isl.x + Math.cos(a) * rr), Math.round(S.isl.y + Math.sin(a) * rr)); st++) { a = rnd() * Math.PI * 2; rr = S.isl.r * (0.15 + rnd() * 0.55); }
     var P = { S: S, x: S.isl.x + Math.cos(a) * rr, y: S.isl.y + Math.sin(a) * rr, tx: 0, ty: 0,
               mode: 'idle', timer: rnd() * 2, phase: rnd() * Math.PI * 2, speed: 0.9 + rnd() * 0.5 };
     P.tx = P.x; P.ty = P.y;
@@ -889,6 +950,7 @@
           P.tx = H.x + (rnd() - 0.5) * 0.6; P.ty = H.y + (rnd() - 0.5) * 0.6;
         } else {
           var a2 = rnd() * Math.PI * 2, rr2 = isl.r * (0.12 + rnd() * 0.62);
+          for (var wt = 0; wt < 6 && !isLandCell(Math.round(isl.x + Math.cos(a2) * rr2), Math.round(isl.y + Math.sin(a2) * rr2)); wt++) { a2 = rnd() * Math.PI * 2; rr2 = isl.r * (0.12 + rnd() * 0.62); }
           P.tx = isl.x + Math.cos(a2) * rr2; P.ty = isl.y + Math.sin(a2) * rr2;
         }
         P.mode = 'walk';
@@ -1874,6 +1936,27 @@
         ctx.fillRect(sx - s * 0.13, sy - s * 0.05, s * 0.26, s * 0.24);
       }
     }
+    // 炭鉱（第八期・北の炭鉱町）: 坑口と石炭の山
+    for (i = 0; i < mines.length; i++) {
+      var Mn = mines[i];
+      sx = g2sX(Mn.x); sy = g2sY(Mn.y);
+      var ms = cellPx, mdl = 0.4 + 0.6 * (1 - pal.night);
+      ctx.fillStyle = 'rgba(74, 62, 52, ' + (0.55 + 0.45 * mdl) + ')';
+      ctx.beginPath(); ctx.ellipse(sx, sy, ms * 1.25, ms * 0.72, 0, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(52, 44, 38, ' + (0.6 + 0.4 * mdl) + ')';
+      ctx.beginPath(); ctx.ellipse(sx, sy, ms * 0.92, ms * 0.5, 0, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(8, 8, 10, ' + (0.85 + 0.15 * mdl) + ')';
+      ctx.beginPath(); ctx.ellipse(sx, sy + ms * 0.08, ms * 0.4, ms * 0.34, 0, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.fillRect(sx - ms * 0.4, sy + ms * 0.06, ms * 0.8, ms * 0.3);
+      ctx.fillStyle = 'rgba(96, 70, 44, ' + (0.7 + 0.3 * mdl) + ')';
+      ctx.fillRect(sx - ms * 0.52, sy - ms * 0.42, ms * 0.13, ms * 0.78);
+      ctx.fillRect(sx + ms * 0.39, sy - ms * 0.42, ms * 0.13, ms * 0.78);
+      ctx.fillRect(sx - ms * 0.58, sy - ms * 0.5, ms * 1.16, ms * 0.14);
+      ctx.fillStyle = 'rgba(16, 16, 18, ' + (0.8 + 0.2 * mdl) + ')';
+      ctx.beginPath(); ctx.arc(sx + ms * 1.05, sy + ms * 0.28, ms * 0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(sx + ms * 1.38, sy + ms * 0.36, ms * 0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(sx + ms * 0.78, sy + ms * 0.4, ms * 0.17, 0, Math.PI * 2); ctx.fill();
+    }
     // 都市の碑（神殿）: 人口40を超えた集落の中心に立つ
     settlements.forEach(function (S) {
       if (S.pop < 40) return;
@@ -2086,7 +2169,7 @@
   var STEP = 1 / 120;
   function getState(litCount) {
     return {
-      version: 'sea-2.8',
+      version: 'sea-2.9',
       started: started,
       tiltSensor: tiltSensorOn,
       basinId: cart.basinId,
@@ -2223,6 +2306,8 @@
     viewInfo: function () { return { scale: Math.round(viewC.scale * 1000) / 1000, cx: Math.round(viewC.cx * 10) / 10, cy: Math.round(viewC.cy * 10) / 10, cellPx: Math.round(cellPx * 100) / 100, originX: Math.round(originX), originY: Math.round(originY) }; },
     debugKillPop: function () { settlements.forEach(function (S) { S.pop = 2; }); },
     debugSetPop: function (v) { settlements.forEach(function (S) { S.pop = v; if (S.peak < v) S.peak = v; }); },
+    debugIsLand: function (x, y) { return isLandCell(x, y); },
+    debugTerrain: function () { return { riverCells: terrainStats.riverCells, trees: trees.length, mines: mines.length, houses: houses.length }; },
     debugForceWar: function () { tension = 1; },
     debugStartPlague: function (i) { if (settlements[i]) startPlague(settlements[i], false); },
     debugLaunchVoyage: function () { settlements.forEach(function (S) { if (S.isl.port) S.pop = Math.max(S.pop, 58); }); voyageCooldown = 0; },
