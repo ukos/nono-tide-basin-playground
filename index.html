@@ -123,7 +123,7 @@
   <div class="title-menu">
     <button id="btn-start" class="title-btn" type="button">はじめから</button>
   </div>
-  <p class="title-ver">sea-2.2</p>
+  <p class="title-ver">sea-2.3</p>
 </div>
 
 <div id="end-card">
@@ -333,6 +333,19 @@
         { x: 33, y: 30, radius: 7, hasVillage: true, lanternCount: 4, port: false, name: '島国の都' },
         { x: 50, y: 16, radius: 8, hasVillage: false, lanternCount: 0, port: false, name: '北の新天地' },
         { x: 52, y: 44, radius: 9, hasVillage: false, lanternCount: 0, port: false, name: '南の新天地' }
+      ] },
+    { id: 'stage8', label: '第八期', title: '産業革命', houses: true, camp: false, port: true, canCollapse: true, farm: true, trade: true,
+      steam: true, factory: true, plague: true, growthMul: 1.5,
+      tradePairs: [[0, 1], [0, 3], [1, 3], [0, 4]],
+      networkText: '蒸気船が都と都を結び、海の交易網が盆を巡った',
+      expandPop: 320, expandEach: 30,
+      causeExpand: '蒸気船は海を結び、工場の煙が空に昇る。人々の世界は盆の外へ大きく広がり続けている',
+      islands: [
+        { x: 16, y: 26, radius: 12, hasVillage: true, lanternCount: 7, port: true, name: '西の工業都' },
+        { x: 18, y: 50, radius: 9, hasVillage: true, lanternCount: 5, port: false, name: '南の商都' },
+        { x: 38, y: 14, radius: 8, hasVillage: true, lanternCount: 4, port: false, name: '北の炭鉱町' },
+        { x: 48, y: 34, radius: 11, hasVillage: true, lanternCount: 6, port: false, name: '東の大都市' },
+        { x: 36, y: 52, radius: 6, hasVillage: true, lanternCount: 3, port: false, name: '島の町' }
       ] }
   ];
   var curStage = STAGES[0], stageIdx = 0;
@@ -611,6 +624,7 @@
     var cap = curStage.camp ? 18 + S.lanternN * 5 + S.houses.length * 7 : 24 + S.houses.length * 7 + S.lanternN * 2;
     if (S.fieldCount) cap += Math.floor(S.fieldCount) * 4;
     if (S.outpost) cap += 20;
+    if (S.factoryCount) cap += S.factoryCount * 12;
     return cap;
   }
   var people = [];
@@ -632,7 +646,7 @@
     var night = paletteNow.night, si, i;
     for (si = 0; si < settlements.length; si++) {
       var S = settlements[si], K = settleCapacity(S);
-      var growth = 0.016 * (0.30 + 0.90 * bridge.calmness) * (1 + 0.6 * S.omen) * ((S.tradeCity && tradeActive) ? 1.3 : 1) * ((curStage.empire && (S.empire || S === settlements[0])) ? 1.1 : 1) * ((S.isCapital && networkActive) ? 1.15 : 1);
+      var growth = 0.016 * (0.30 + 0.90 * bridge.calmness) * (1 + 0.6 * S.omen) * ((S.tradeCity && tradeActive) ? 1.3 : 1) * ((curStage.empire && (S.empire || S === settlements[0])) ? 1.1 : 1) * ((S.isCapital && networkActive) ? 1.15 : 1) * (S.factoryMul || 1) * (curStage.growthMul || 1);
       var dPop = S.pop * growth * (1 - S.pop / K) * dt;
       if (bridge.waveEnergy > 0.55) dPop -= S.pop * 0.05 * (bridge.waveEnergy - 0.55) * dt * ((S.walled || (curStage.empire && (S.empire || S === settlements[0]))) ? 0.5 : 1);
       if (S.plagueT > 0) dPop -= S.pop * 0.028 * dt;
@@ -738,6 +752,7 @@
     buildTrade();
     buildEmpire();
     buildVoyage();
+    smokes = [];
     stagePeakPop = totalPop();
   }
   function endStage(kind, cause) {
@@ -823,7 +838,7 @@
         return;
       }
       var dx = tb.target.x - tb.x, dy = tb.target.y - tb.y, d = Math.hypot(dx, dy);
-      var step = 2.4 * dt;
+      var step = (curStage.steam ? 3.6 : 2.4) * dt;
       if (d <= step) {
         tb.x = tb.target.x; tb.y = tb.target.y;
         tb.side = tb.side === 'a' ? 'b' : 'a';
@@ -833,6 +848,10 @@
       } else {
         tb.heading = Math.atan2(dy, dx);
         tb.x += dx / d * step; tb.y += dy / d * step;
+        if (curStage.steam) {
+          tb.smokeT = (tb.smokeT || 0) + dt;
+          if (tb.smokeT > 0.22) { tb.smokeT = 0; if (smokes.length < 240) smokes.push({ x: tb.x, y: tb.y - 0.4, t: 0 }); }
+        }
       }
     });
   }
@@ -1055,6 +1074,62 @@
     ctx.fillStyle = 'rgba(240, 235, 220, 0.95)';
     ctx.beginPath(); ctx.moveTo(0, -bl * 0.52); ctx.lineTo(0, bl * 0.12); ctx.lineTo(bl * 0.44, bl * 0.12); ctx.closePath(); ctx.fill();
     ctx.restore();
+  }
+  var smokes = [];
+  function updateFactories(dt) {
+    if (!curStage.factory) return;
+    settlements.forEach(function (S) {
+      var target = S.pop >= 60 ? Math.min(3, Math.floor((S.pop - 50) / 15)) : 0;
+      if (target > (S.factoryCount || 0)) {
+        S.factoryCount = target;
+        if (!S.factoryTold) { S.factoryTold = true; addChronicle(S.name + ' に工場が立ち、煙が上がり始めた'); }
+        if (target >= 3 && !S.factory3Told) { S.factory3Told = true; addChronicle(S.name + ' の空は煙に覆われ、豊かさと引き換えに青さを失った'); }
+      } else if (target < (S.factoryCount || 0)) {
+        S.factoryCount = target;
+      }
+      S.factoryMul = S.factoryCount ? (1 + 0.08 * S.factoryCount - 0.05 * Math.max(0, S.factoryCount - 1)) : 1;
+      if (S.factoryCount >= 1 && S.fieldCells) {
+        S.smokeT = (S.smokeT || 0) + dt;
+        while (S.smokeT > 0.35) {
+          S.smokeT -= 0.35;
+          for (var fi = 0; fi < S.factoryCount && fi < S.fieldCells.length; fi++) {
+            if (smokes.length < 240) smokes.push({ x: S.fieldCells[fi].gx + 0.5, y: S.fieldCells[fi].gy + 0.2, t: 0 });
+          }
+        }
+      }
+    });
+  }
+  function updateSmoke(dt) {
+    for (var i = smokes.length - 1; i >= 0; i--) {
+      var P = smokes[i];
+      P.t += dt; P.y -= dt * 0.85; P.x += dt * 0.22;
+      if (P.t > 2.2) smokes.splice(i, 1);
+    }
+  }
+  function renderFactories() {
+    if (!curStage.factory) return;
+    settlements.forEach(function (S) {
+      if (!S.factoryCount || !S.fieldCells) return;
+      for (var i = 0; i < S.factoryCount && i < S.fieldCells.length; i++) {
+        var c = S.fieldCells[i];
+        var cx = g2sX(c.gx), cy = g2sY(c.gy), w = cellPx * 1.5, h = cellPx * 0.66;
+        ctx.fillStyle = '#3d3a38';
+        ctx.fillRect(cx - w / 2, cy - h * 0.3, w, h);
+        ctx.fillStyle = '#4a4442';
+        ctx.fillRect(cx + w * 0.22, cy - h * 1.55, w * 0.17, h * 1.3);
+        ctx.fillStyle = '#8c4a3a';
+        ctx.fillRect(cx + w * 0.22, cy - h * 1.55, w * 0.17, h * 0.3);
+      }
+    });
+  }
+  function renderSmoke() {
+    for (var i = 0; i < smokes.length; i++) {
+      var P = smokes[i], a = (1 - P.t / 2.2) * 0.42;
+      ctx.fillStyle = 'rgba(168, 164, 158, ' + a + ')';
+      ctx.beginPath();
+      ctx.arc(g2sX(P.x), g2sY(P.y), cellPx * (0.3 + P.t * 0.3), 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   function checkStageEnd(dt) {
     if (!started || stageEnded) return;
@@ -1495,6 +1570,8 @@
     drawPeople(pal);
     renderTradeBoat(pal);
     renderVoyageShip(pal);
+    renderFactories();
+    renderSmoke();
     renderWarMark();
     renderPlagueMarks();
     // 舟
@@ -1636,7 +1713,7 @@
   var STEP = 1 / 120;
   function getState(litCount) {
     return {
-      version: 'sea-2.2',
+      version: 'sea-2.3',
       started: started,
       basinId: cart.basinId,
       simTime: Math.round(simTime * 10) / 10,
@@ -1658,6 +1735,7 @@
       plague: settlements.filter(function (X) { return X.plagueT > 0; }).length,
       market: settlements.some(function (X) { return !!X.marketTold; }),
       voyage: { colonies: coloniesFounded, sailing: !!voyageShip },
+      factories: settlements.reduce(function (a, S) { return a + (S.factoryCount || 0); }, 0),
       settlements: settlements.map(function (S) { return { name: S.name, pop: Math.round(S.pop * 10) / 10, peak: Math.round(S.peak * 10) / 10, fields: Math.floor(S.fieldCount || 0) }; }),
       peopleShown: people.length,
       chronicle: chronicle.slice(-8),
@@ -1718,6 +1796,8 @@
     updatePlague(dt);
     updateMarket(dt);
     updateVoyage(dt);
+    updateFactories(dt);
+    updateSmoke(dt);
     checkStageEnd(dt);
     updateAudio(dtReal);
     renderWater(paletteNow);
