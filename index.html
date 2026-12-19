@@ -123,7 +123,7 @@
   <div class="title-menu">
     <button id="btn-start" class="title-btn" type="button">はじめから</button>
   </div>
-  <p class="title-ver">sea-1.5</p>
+  <p class="title-ver">sea-1.6</p>
 </div>
 
 <div id="end-card">
@@ -137,10 +137,11 @@
 <div class="hud-top">
   <div class="title-box">
     <h1>TIDE BASIN ― <span id="basin-title">灯りの港</span></h1>
-    <p>水面をなぞる ／ 左下のパッドで盆を傾ける</p>
+    <p>水面をなぞる ／ 左下のパッドで盆を傾ける ／ ピンチで寄る</p>
   </div>
   <div class="controls">
     <button id="btn-audio" type="button">♪ OFF</button>
+    <button id="btn-zoom" type="button">寄る</button>
   </div>
 </div>
 
@@ -186,6 +187,13 @@
   var ctx = canvas.getContext('2d');
   var statusPill = document.getElementById('status-pill');
   var btnAudio = document.getElementById('btn-audio');
+  var btnZoom = document.getElementById('btn-zoom');
+  btnZoom.addEventListener('click', function () {
+    if (viewT.scale > 1.01) { setZoom(1); return; }
+    var best = null, bi;
+    for (bi = 0; bi < settlements.length; bi++) if (!best || settlements[bi].pop > best.pop) best = settlements[bi];
+    if (best) setZoom(2.4, best.isl.x, best.isl.y);
+  });
   var started = false;
   document.getElementById('btn-start').addEventListener('click', function () {
     if (started) return;
@@ -876,6 +884,33 @@
   // ================= 描画 =================
   var W = 800, H = 600, dpr = 1;
   var cellPx = 12, originX = 0, originY = 0;
+  // ズーム（文明栄衰編 step3）: viewT が目標、viewC が現在（滑らかに追随）。scale=1 で盆全体
+  var baseCellPx = 12;
+  var viewT = { scale: 1, cx: 31.5, cy: 31.5 }, viewC = { scale: 1, cx: 31.5, cy: 31.5 };
+  function applyView(dtReal) {
+    var k = dtReal ? Math.min(1, dtReal * 6) : 1;
+    viewC.scale += (viewT.scale - viewC.scale) * k;
+    viewC.cx += (viewT.cx - viewC.cx) * k;
+    viewC.cy += (viewT.cy - viewC.cy) * k;
+    if (Math.abs(viewT.scale - viewC.scale) < 0.002) viewC.scale = viewT.scale;
+    if (Math.abs(viewT.cx - viewC.cx) < 0.01) viewC.cx = viewT.cx;
+    if (Math.abs(viewT.cy - viewC.cy) < 0.01) viewC.cy = viewT.cy;
+    cellPx = baseCellPx * viewC.scale;
+    originX = W / 2 - (viewC.cx + 0.5) * cellPx;
+    originY = H / 2 - (viewC.cy + 0.5) * cellPx;
+  }
+  function clampView() {
+    viewT.scale = Math.max(1, Math.min(4, viewT.scale));
+    if (viewT.scale <= 1.01) { viewT.scale = 1; viewT.cx = 31.5; viewT.cy = 31.5; return; }
+    var m = 6;
+    viewT.cx = Math.max(m, Math.min(GW - 1 - m, viewT.cx));
+    viewT.cy = Math.max(m, Math.min(GH - 1 - m, viewT.cy));
+  }
+  function setZoom(scale, gx, gy) {
+    viewT.scale = scale;
+    if (gx != null) { viewT.cx = gx; viewT.cy = gy; }
+    clampView();
+  }
   var off = document.createElement('canvas'); off.width = GW; off.height = GH;
   var offCtx = off.getContext('2d');
   var img = offCtx.createImageData(GW, GH);
@@ -885,9 +920,8 @@
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.floor(W * dpr); canvas.height = Math.floor(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    cellPx = Math.max(W / GW, H / GH);
-    originX = (W - GW * cellPx) / 2;
-    originY = (H - GH * cellPx) / 2;
+    baseCellPx = Math.max(W / GW, H / GH);
+    applyView(0);
   }
   window.addEventListener('resize', resize);
   resize();
@@ -1116,6 +1150,38 @@
   });
   window.addEventListener('pointerup', function () { stroking = false; });
   window.addEventListener('pointercancel', function () { stroking = false; });
+  // ピンチで寄る／広げる（2本目の指が触れたらなぞりを中断してピンチへ）
+  var pointers = new Map(), pinchD = 0;
+  canvas.addEventListener('pointerdown', function (e) {
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      stroking = false;
+      var ps = Array.from(pointers.values());
+      pinchD = Math.max(10, Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y));
+    }
+  });
+  window.addEventListener('pointermove', function (e) {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2 && pinchD > 0) {
+      var ps = Array.from(pointers.values());
+      var nd = Math.max(10, Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y));
+      viewT.scale *= nd / pinchD;
+      viewT.cx = s2gX((ps[0].x + ps[1].x) / 2);
+      viewT.cy = s2gY((ps[0].y + ps[1].y) / 2);
+      pinchD = nd;
+      clampView();
+    }
+  });
+  function pinchEnd(e) { pointers.delete(e.pointerId); if (pointers.size < 2) pinchD = 0; }
+  window.addEventListener('pointerup', pinchEnd);
+  window.addEventListener('pointercancel', pinchEnd);
+  canvas.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    viewT.scale *= Math.exp(-e.deltaY * 0.0012);
+    viewT.cx = s2gX(e.clientX); viewT.cy = s2gY(e.clientY);
+    clampView();
+  }, { passive: false });
 
   var padActive = false, tiltManual = false;
   function updatePad(cx, cy) {
@@ -1147,7 +1213,7 @@
   var STEP = 1 / 120;
   function getState(litCount) {
     return {
-      version: 'sea-1.5',
+      version: 'sea-1.6',
       started: started,
       basinId: cart.basinId,
       simTime: Math.round(simTime * 10) / 10,
@@ -1166,6 +1232,7 @@
       peopleShown: people.length,
       chronicle: chronicle.slice(-8),
       stage: curStage.id,
+      zoom: Math.round(viewC.scale * 100) / 100,
       stageEnded: stageEnded,
       stagePeakPop: Math.round(stagePeakPop),
       boats: boats.map(function (B) { return B.state; }),
@@ -1199,6 +1266,7 @@
     }
     tiltCur.x += (tiltTarget.x - tiltCur.x) * Math.min(1, dtReal * 4.5);
     tiltCur.y += (tiltTarget.y - tiltCur.y) * Math.min(1, dtReal * 4.5);
+    applyView(dtReal);
     // ハイトフィールド
     frameStartH.set(hCur);
     var steps = Math.max(1, Math.min(24, Math.round(dt / STEP)));
@@ -1221,6 +1289,7 @@
     if (hudTick <= 0) {
       hudTick = 0.25;
       statusPill.textContent = clockText() + ' ・ ' + tideLabel();
+      btnZoom.textContent = viewT.scale > 1.01 ? '全体' : '寄る';
     }
     if (stateTick <= 0) {
       stateTick = 0.5;
@@ -1251,6 +1320,8 @@
     releaseTilt: function () { tiltManual = false; tiltTarget.x = 0; tiltTarget.y = 0; },
     setPhase: function (p) { dayPhase = ((p % 1) + 1) % 1; },
     debugSetProsperity: function (v) { bridge.prosperity = Math.max(0, Math.min(1, v)); },
+    setZoom: function (s, gx, gy) { setZoom(s, gx, gy); },
+    viewInfo: function () { return { scale: Math.round(viewC.scale * 1000) / 1000, cx: Math.round(viewC.cx * 10) / 10, cy: Math.round(viewC.cy * 10) / 10, cellPx: Math.round(cellPx * 100) / 100, originX: Math.round(originX), originY: Math.round(originY) }; },
     debugKillPop: function () { settlements.forEach(function (S) { S.pop = 2; }); },
     debugSetPop: function (v) { settlements.forEach(function (S) { S.pop = v; if (S.peak < v) S.peak = v; }); },
     debugEndStage: function () { return stageEnded; },
