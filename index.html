@@ -80,6 +80,16 @@
   #chronicle { position: fixed; top: 76px; right: 16px; z-index: 10; width: min(250px, 62vw); pointer-events: none; }
   #chronicle .line { background: rgba(8, 13, 22, 0.55); border-left: 2px solid rgba(230,196,110,0.55); color: rgba(243,233,210,0.92); font-size: 11px; line-height: 1.5; padding: 4px 8px; margin-bottom: 5px; border-radius: 0 6px 6px 0; }
   #chronicle .yr { color: rgba(160,190,225,0.9); margin-right: 6px; font-size: 10px; letter-spacing: 0.04em; }
+  @media (max-width: 560px) {
+    .hud-top { flex-wrap: wrap; gap: 8px; top: 10px; left: 12px; right: 12px; }
+    .title-box { flex: 1 1 100%; padding: 6px 11px; }
+    .title-box h1 { font-size: 12.5px; }
+    .title-box p { font-size: 10px; line-height: 1.45; }
+    .controls { flex: 0 0 auto; gap: 6px; }
+    .controls button { white-space: nowrap; flex-shrink: 0; padding: 6px 11px; font-size: 11.5px; }
+    #chronicle { top: 126px; right: 12px; width: min(240px, 60vw); }
+    #tilt-note { bottom: 128px; max-width: 92vw; white-space: normal; text-align: center; }
+  }
   #debug-panel {
     position: fixed; top: 76px; left: 16px; z-index: 20; display: none;
     background: rgba(6, 10, 16, 0.82); border: 1px solid rgba(255,255,255,0.18);
@@ -132,7 +142,7 @@
     <button id="btn-continue" class="title-btn" type="button" style="display:none">つづきから</button>
     <button id="btn-history" class="title-btn" type="button">歴史を読む</button>
   </div>
-  <p class="title-ver">sea-2.9</p>
+  <p class="title-ver">sea-3.0</p>
 </div>
 
 <div id="end-card">
@@ -2169,7 +2179,7 @@
   var STEP = 1 / 120;
   function getState(litCount) {
     return {
-      version: 'sea-2.9',
+      version: 'sea-3.0',
       started: started,
       tiltSensor: tiltSensorOn,
       basinId: cart.basinId,
