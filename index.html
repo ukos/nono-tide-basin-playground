@@ -142,7 +142,7 @@
     <button id="btn-continue" class="title-btn" type="button" style="display:none">つづきから</button>
     <button id="btn-history" class="title-btn" type="button">歴史を読む</button>
   </div>
-  <p class="title-ver">sea-3.4</p>
+  <p class="title-ver">sea-3.5</p>
 </div>
 
 <div id="end-card">
@@ -787,6 +787,13 @@
   }
   computePort();
   // 家の置き場所: 足元まわりがすべて陸で、家同士・木と重ならないこと
+  function treeSpotFree(tx, ty, ts) {
+    // 木の足元まわり（樹冠の張り出し分を含む）がすべて陸であること。海に生やさない
+    var q = 1.05 * ts;
+    var pts = [[0, 0], [q, 0], [-q, 0], [0, q], [0, -q], [q * 0.7, q * 0.7], [-q * 0.7, q * 0.7], [q * 0.7, -q * 0.7], [-q * 0.7, -q * 0.7]];
+    for (var pi = 0; pi < pts.length; pi++) if (!isLandCell(Math.round(tx + pts[pi][0]), Math.round(ty + pts[pi][1]))) return false;
+    return true;
+  }
   function houseSpotFree(x, y, s, ignoreTrees) {
     var hw = 1.5 * s, up = 1.5 * s, dn = 1.0 * s;
     var pts = [[0, 0], [hw * 0.92, dn * 0.75], [-hw * 0.92, dn * 0.75], [hw * 0.92, -up * 0.5], [-hw * 0.92, -up * 0.5], [0, dn], [0, -up * 0.8]];
@@ -818,16 +825,19 @@
     }
     var nt = isl.grass ? 0 : Math.floor(isl.r * 1.6);
     for (j = 0; j < nt; j++) {
-      ang = rnd() * Math.PI * 2; rr = isl.r * (0.3 + rnd() * 0.6);
-      var tx = isl.x + Math.cos(ang) * rr, ty = isl.y + Math.sin(ang) * rr;
-      if (!isLandCell(Math.round(tx), Math.round(ty))) continue;
-      var ts = 0.6 + rnd() * 0.8, onHouse = false;
-      for (var hj2 = 0; hj2 < houses.length; hj2++) {
-        var dxh2 = houses[hj2].x - tx, dyh2 = houses[hj2].y - ty, mh2 = (1.5 * houses[hj2].s + 1.2 * ts) * 0.95;
-        if (dxh2 * dxh2 + dyh2 * dyh2 < mh2 * mh2) { onHouse = true; break; }
+      var ts = 0.6 + rnd() * 0.8, placedT = false;
+      for (var tt = 0; tt < 8 && !placedT; tt++) {
+        ang = rnd() * Math.PI * 2; rr = isl.r * (0.3 + rnd() * 0.6);
+        var tx = isl.x + Math.cos(ang) * rr, ty = isl.y + Math.sin(ang) * rr;
+        if (!treeSpotFree(tx, ty, ts)) continue;
+        var onHouse = false;
+        for (var hj2 = 0; hj2 < houses.length; hj2++) {
+          var dxh2 = houses[hj2].x - tx, dyh2 = houses[hj2].y - ty, mh2 = (1.5 * houses[hj2].s + 1.2 * ts) * 0.95;
+          if (dxh2 * dxh2 + dyh2 * dyh2 < mh2 * mh2) { onHouse = true; break; }
+        }
+        if (onHouse) continue;
+        trees.push({ x: tx, y: ty, s: ts }); placedT = true;
       }
-      if (onHouse) continue;
-      trees.push({ x: tx, y: ty, s: ts });
     }
     var nh = curStage.houses ? (isl.r >= 7 ? 3 : 2) : 0;
     for (j = 0; j < nh; j++) {
@@ -2020,14 +2030,6 @@
   }
   function renderWorld(pal) {
     var i, sx, sy;
-    // 島の影
-    ctx.fillStyle = 'rgba(3, 8, 14, 0.30)';
-    islands.forEach(function (isl) {
-      if (isl.r > 14) return;
-      ctx.beginPath();
-      ctx.ellipse(g2sX(isl.x), g2sY(isl.y) + cellPx * 0.55, isl.r * cellPx * 1.02, isl.r * cellPx * 0.94, 0, 0, Math.PI * 2);
-      ctx.fill();
-    });
     // 畑（第二期・農耕）: 地面の層として木や家より先に描く
     renderFields();
     // 木（スプライト優先、未読込時は従来の円描画）
@@ -2309,7 +2311,7 @@
   var STEP = 1 / 120;
   function getState(litCount) {
     return {
-      version: 'sea-3.4',
+      version: 'sea-3.5',
       started: started,
       tiltSensor: tiltSensorOn,
       basinId: cart.basinId,
