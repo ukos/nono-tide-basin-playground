@@ -123,7 +123,7 @@
   <div class="title-menu">
     <button id="btn-start" class="title-btn" type="button">はじめから</button>
   </div>
-  <p class="title-ver">sea-1.7</p>
+  <p class="title-ver">sea-1.8</p>
 </div>
 
 <div id="end-card">
@@ -279,6 +279,14 @@
         { x: 23, y: 31, radius: 15, hasVillage: true, lanternCount: 6, port: false, name: '平野の村' },
         { x: 47, y: 19, radius: 9, hasVillage: true, lanternCount: 4, port: false, name: '丘の村' },
         { x: 48, y: 47, radius: 5, hasVillage: false, lanternCount: 0, port: false, name: '南の小島' }
+      ] },
+    { id: 'stage3', label: '第三期', title: '都市国家', houses: true, camp: false, port: false, canCollapse: true, farm: true, trade: true,
+      expandPop: 120, expandEach: 35,
+      causeExpand: '都市は交易で結ばれ、人々の世界は盆の外へと広がり始めた',
+      islands: [
+        { x: 19, y: 29, radius: 15, hasVillage: true, lanternCount: 7, port: false, name: '川辺の都市' },
+        { x: 47, y: 25, radius: 11, hasVillage: true, lanternCount: 5, port: false, name: '丘の都市' },
+        { x: 33, y: 50, radius: 5, hasVillage: true, lanternCount: 2, port: false, name: '川下の村' }
       ] }
   ];
   var curStage = STAGES[0], stageIdx = 0;
@@ -577,7 +585,7 @@
     var night = paletteNow.night, si, i;
     for (si = 0; si < settlements.length; si++) {
       var S = settlements[si], K = settleCapacity(S);
-      var growth = 0.016 * (0.30 + 0.90 * bridge.calmness) * (1 + 0.6 * S.omen);
+      var growth = 0.016 * (0.30 + 0.90 * bridge.calmness) * (1 + 0.6 * S.omen) * ((S.tradeCity && tradeActive) ? 1.3 : 1);
       var dPop = S.pop * growth * (1 - S.pop / K) * dt;
       if (bridge.waveEnergy > 0.55) dPop -= S.pop * 0.05 * (bridge.waveEnergy - 0.55) * dt;
       S.pop = Math.max(2, S.pop + dPop);
@@ -676,6 +684,7 @@
     document.getElementById('basin-title').textContent = curStage.title;
     if (logIt) addChronicle('―― ' + curStage.label + '「' + curStage.title + '」 ――');
     buildSettlements(!!logIt);
+    buildTrade();
     stagePeakPop = totalPop();
   }
   function endStage(kind, cause) {
@@ -720,6 +729,78 @@
         for (var r2 = -1; r2 <= 1; r2++) ctx.fillRect(cx + r2 * s * 0.28 - s * 0.05, cy - s * 0.36, s * 0.1, s * 0.72);
       }
     });
+  }
+  var tradeBoat = null, tradeActive = false;
+  function shorePoint(fromIsl, toIsl) {
+    var ang = Math.atan2(toIsl.y - fromIsl.y, toIsl.x - fromIsl.x), rr;
+    for (rr = fromIsl.r + 1; rr < fromIsl.r + 6; rr += 0.5) {
+      var gx = Math.round(fromIsl.x + Math.cos(ang) * rr), gy = Math.round(fromIsl.y + Math.sin(ang) * rr);
+      if (gx >= 0 && gy >= 0 && gx < GW && gy < GH && !isLandCell(gx, gy)) return { x: gx + 0.5, y: gy + 0.5 };
+    }
+    return { x: fromIsl.x + Math.cos(ang) * (fromIsl.r + 2), y: fromIsl.y + Math.sin(ang) * (fromIsl.r + 2) };
+  }
+  function buildTrade() {
+    tradeBoat = null; tradeActive = false;
+    settlements.forEach(function (S) { S.tradeCity = false; });
+    if (!curStage.trade || settlements.length < 2) return;
+    var A = settlements[0], B = settlements[1];
+    A.tradeCity = true; B.tradeCity = true;
+    var home = shorePoint(A.isl, B.isl);
+    tradeBoat = { a: A, b: B, x: home.x, y: home.y, side: 'a', state: 'wait', timer: 8, target: null, trips: 0, heading: 0 };
+  }
+  function updateTrade(dt) {
+    if (!tradeBoat) { tradeActive = false; return; }
+    var tb = tradeBoat;
+    tradeActive = tb.trips > 0;
+    if (tb.state === 'wait') {
+      if (tb.a.pop >= 30 && tb.b.pop >= 30) {
+        tb.timer -= dt;
+        if (tb.timer <= 0) {
+          var dest = tb.side === 'a' ? tb.b : tb.a;
+          var from = tb.side === 'a' ? tb.a : tb.b;
+          tb.target = shorePoint(dest.isl, from.isl);
+          tb.state = 'sail';
+        }
+      }
+      return;
+    }
+    var dx = tb.target.x - tb.x, dy = tb.target.y - tb.y, d = Math.hypot(dx, dy);
+    var step = 2.4 * dt;
+    if (d <= step) {
+      tb.x = tb.target.x; tb.y = tb.target.y;
+      tb.side = tb.side === 'a' ? 'b' : 'a';
+      tb.trips++;
+      tb.state = 'wait'; tb.timer = 7;
+      if (tb.trips === 1) addChronicle('交易船が ' + tb.b.name + ' へ渡り、都と都が結ばれた');
+    } else {
+      tb.heading = Math.atan2(dy, dx);
+      tb.x += dx / d * step; tb.y += dy / d * step;
+    }
+  }
+  function renderTradeBoat(pal) {
+    if (!tradeBoat) return;
+    var tb = tradeBoat;
+    var sx = g2sX(tb.x), sy = g2sY(tb.y);
+    var bob = sampleH(tb.x, tb.y);
+    ctx.save();
+    ctx.translate(sx, sy + bob * cellPx * 0.55);
+    ctx.rotate(tb.heading + Math.PI / 2);
+    var bl = cellPx * 1.7;
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.beginPath(); ctx.ellipse(0, bl * 0.16, bl * 0.30, bl * 0.52, 0, 0, Math.PI * 2); ctx.fill();
+    if (sprReady(SPR.boat)) {
+      var btH = bl * 2.0, btW = btH * SPR.boat.naturalWidth / SPR.boat.naturalHeight;
+      ctx.drawImage(SPR.boat, -btW / 2, -btH / 2, btW, btH);
+    } else {
+      ctx.fillStyle = '#4a3421';
+      ctx.beginPath();
+      ctx.moveTo(0, -bl * 0.55); ctx.lineTo(bl * 0.26, bl * 0.18); ctx.lineTo(bl * 0.18, bl * 0.5);
+      ctx.lineTo(-bl * 0.18, bl * 0.5); ctx.lineTo(-bl * 0.26, bl * 0.18);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = '#d9a441';
+    ctx.fillRect(-bl * 0.16, -bl * 0.05, bl * 0.32, bl * 0.3);
+    ctx.restore();
   }
   function checkStageEnd(dt) {
     if (!started || stageEnded) return;
@@ -1096,6 +1177,18 @@
         ctx.fillRect(sx - s * 0.13, sy - s * 0.05, s * 0.26, s * 0.24);
       }
     }
+    // 都市の碑（神殿）: 人口40を超えた集落の中心に立つ
+    settlements.forEach(function (S) {
+      if (S.pop < 40) return;
+      var mx = g2sX(S.isl.x), my = g2sY(S.isl.y), w = cellPx * 1.5, h = cellPx * 0.5;
+      ctx.fillStyle = '#a08b62';
+      ctx.fillRect(mx - w, my - h * 0.4, w * 2, h * 0.8);
+      ctx.fillStyle = '#b39d6e';
+      ctx.fillRect(mx - w * 0.66, my - h * 1.1, w * 1.32, h * 0.75);
+      ctx.fillStyle = '#c2ab7a';
+      ctx.fillRect(mx - w * 0.34, my - h * 1.75, w * 0.68, h * 0.7);
+      if (pal.night > 0.4) { ctx.fillStyle = 'rgba(255, 190, 90, 0.95)'; ctx.beginPath(); ctx.arc(mx, my - h * 1.95, Math.max(1.2, cellPx * 0.13), 0, Math.PI * 2); ctx.fill(); }
+    });
     if (curStage.port) {
     // 港の桟橋
     ctx.strokeStyle = 'rgba(74, 54, 38, 0.9)';
@@ -1144,6 +1237,7 @@
     }
     // 人々（棒人間）
     drawPeople(pal);
+    renderTradeBoat(pal);
     // 舟
     for (i = 0; i < boats.length; i++) {
       var B = boats[i];
@@ -1283,7 +1377,7 @@
   var STEP = 1 / 120;
   function getState(litCount) {
     return {
-      version: 'sea-1.7',
+      version: 'sea-1.8',
       started: started,
       basinId: cart.basinId,
       simTime: Math.round(simTime * 10) / 10,
@@ -1299,6 +1393,7 @@
       boatsOut: boatsOutCount(),
       population: Math.round(totalPop() * 10) / 10,
       fields: settlements.reduce(function (a, S) { return a + Math.floor(S.fieldCount || 0); }, 0),
+      trade: { active: tradeActive, trips: tradeBoat ? tradeBoat.trips : 0 },
       settlements: settlements.map(function (S) { return { name: S.name, pop: Math.round(S.pop * 10) / 10, peak: Math.round(S.peak * 10) / 10, fields: Math.floor(S.fieldCount || 0) }; }),
       peopleShown: people.length,
       chronicle: chronicle.slice(-8),
@@ -1353,6 +1448,7 @@
     updateBoats(dt);
     updatePeople(dt);
     updateFarms(dt);
+    updateTrade(dt);
     checkStageEnd(dt);
     updateAudio(dtReal);
     renderWater(paletteNow);
