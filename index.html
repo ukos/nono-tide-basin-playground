@@ -123,7 +123,7 @@
   <div class="title-menu">
     <button id="btn-start" class="title-btn" type="button">はじめから</button>
   </div>
-  <p class="title-ver">sea-2.3</p>
+  <p class="title-ver">sea-2.4</p>
 </div>
 
 <div id="end-card">
@@ -346,6 +346,19 @@
         { x: 38, y: 14, radius: 8, hasVillage: true, lanternCount: 4, port: false, name: '北の炭鉱町' },
         { x: 48, y: 34, radius: 11, hasVillage: true, lanternCount: 6, port: false, name: '東の大都市' },
         { x: 36, y: 52, radius: 6, hasVillage: true, lanternCount: 3, port: false, name: '島の町' }
+      ] },
+    { id: 'stage9', label: '第九期', title: '大戦の世紀', houses: true, camp: false, port: true, canCollapse: true, farm: true, trade: true,
+      steam: true, factory: true, greatWar: true, growthMul: 1.3, blocs: [0, 0, 0, 1, 1, 1],
+      tradePairs: [[0, 1], [2, 3], [0, 2], [1, 3], [3, 4], [4, 5]],
+      expandPop: 380, expandEach: 35,
+      causeExpand: '大戦の瓦礫を越えて、人々はなお盆の外へ広がろうとしている',
+      islands: [
+        { x: 14, y: 18, radius: 10, hasVillage: true, lanternCount: 6, port: true, name: '西の大都市' },
+        { x: 12, y: 42, radius: 9, hasVillage: true, lanternCount: 5, port: false, name: '西の工業都' },
+        { x: 30, y: 10, radius: 7, hasVillage: true, lanternCount: 4, port: false, name: '北の港町' },
+        { x: 50, y: 20, radius: 10, hasVillage: true, lanternCount: 6, port: false, name: '東の大都市' },
+        { x: 52, y: 44, radius: 9, hasVillage: true, lanternCount: 5, port: false, name: '東の工業都' },
+        { x: 34, y: 52, radius: 7, hasVillage: true, lanternCount: 4, port: false, name: '南の島都' }
       ] }
   ];
   var curStage = STAGES[0], stageIdx = 0;
@@ -625,6 +638,7 @@
     if (S.fieldCount) cap += Math.floor(S.fieldCount) * 4;
     if (S.outpost) cap += 20;
     if (S.factoryCount) cap += S.factoryCount * 12;
+    if (S.ruinsT > 0) cap -= 10;
     return cap;
   }
   var people = [];
@@ -646,7 +660,7 @@
     var night = paletteNow.night, si, i;
     for (si = 0; si < settlements.length; si++) {
       var S = settlements[si], K = settleCapacity(S);
-      var growth = 0.016 * (0.30 + 0.90 * bridge.calmness) * (1 + 0.6 * S.omen) * ((S.tradeCity && tradeActive) ? 1.3 : 1) * ((curStage.empire && (S.empire || S === settlements[0])) ? 1.1 : 1) * ((S.isCapital && networkActive) ? 1.15 : 1) * (S.factoryMul || 1) * (curStage.growthMul || 1);
+      var growth = 0.016 * (0.30 + 0.90 * bridge.calmness) * (1 + 0.6 * S.omen) * ((S.tradeCity && tradeActive) ? 1.3 : 1) * ((curStage.empire && (S.empire || S === settlements[0])) ? 1.1 : 1) * ((S.isCapital && networkActive) ? 1.15 : 1) * (S.factoryMul || 1) * (curStage.growthMul || 1) * (recoveryT > 0 ? 1.3 : 1);
       var dPop = S.pop * growth * (1 - S.pop / K) * dt;
       if (bridge.waveEnergy > 0.55) dPop -= S.pop * 0.05 * (bridge.waveEnergy - 0.55) * dt * ((S.walled || (curStage.empire && (S.empire || S === settlements[0]))) ? 0.5 : 1);
       if (S.plagueT > 0) dPop -= S.pop * 0.028 * dt;
@@ -749,10 +763,12 @@
     if (logIt) addChronicle('―― ' + curStage.label + '「' + curStage.title + '」 ――');
     buildSettlements(!!logIt);
     settlements.forEach(function (S, i) { S.isCapital = (curStage.capitalIdx || []).indexOf(i) >= 0; S.walled = false; });
+    settlements.forEach(function (S, i) { S.bloc = curStage.blocs ? curStage.blocs[i] : -1; });
     buildTrade();
     buildEmpire();
     buildVoyage();
     smokes = [];
+    buildGreatWar();
     stagePeakPop = totalPop();
   }
   function endStage(kind, cause) {
@@ -1130,6 +1146,60 @@
       ctx.arc(g2sX(P.x), g2sY(P.y), cellPx * (0.3 + P.t * 0.3), 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+  var worldTension = 0, greatWarT = 0, warsFought = 0, recoveryT = 0, blocsTold = false;
+  function buildGreatWar() { worldTension = 0; greatWarT = 0; warsFought = 0; recoveryT = 0; blocsTold = false; }
+  function startGreatWar() {
+    greatWarT = 10;
+    worldTension = 0;
+    addChronicle(warsFought === 0 ? '大戦が始まった ― 盆の各地で火の手が上がった' : '再び大戦が始まった ― 盆は戦火に包まれた');
+  }
+  function updateGreatWar(dt) {
+    if (!curStage.greatWar) return;
+    settlements.forEach(function (S) { if (S.ruinsT > 0) S.ruinsT = Math.max(0, S.ruinsT - dt); });
+    if (recoveryT > 0) recoveryT -= dt;
+    if (!blocsTold && settlements.length >= 2 && settlements.every(function (S) { return S.pop >= 25; })) {
+      blocsTold = true;
+      addChronicle('世界は二つの陣営に分かれ、盆に緊張が満ち始めた');
+    }
+    if (greatWarT > 0) {
+      greatWarT -= dt;
+      settlements.forEach(function (S) {
+        S.pop = Math.max(2, S.pop - S.pop * 0.030 * dt);
+        S.warSmokeT = (S.warSmokeT || 0) + dt;
+        if (S.warSmokeT > 0.3) {
+          S.warSmokeT = 0;
+          if (smokes.length < 240) smokes.push({ x: S.isl.x + (Math.random() - 0.5) * 3, y: S.isl.y - 1, t: 0 });
+        }
+      });
+      if (greatWarT <= 0) {
+        warsFought++;
+        recoveryT = 30;
+        worldTension = 0.2;
+        settlements.forEach(function (S) { if (S.pop >= 30) S.ruinsT = 20; });
+        addChronicle('大戦は終わった。人々は瓦礫の中から立ち上がる');
+      }
+      return;
+    }
+    if (!blocsTold) return;
+    var bigPop = 0;
+    settlements.forEach(function (S) { bigPop += Math.max(0, S.pop - 30); });
+    worldTension += 0.005 * (bigPop / 100) * (1.15 - bridge.calmness) * (tradeActive ? 0.7 : 1) * dt;
+    if (worldTension >= 1) startGreatWar();
+  }
+  function renderGreatWar() {
+    if (!curStage.greatWar || greatWarT <= 0) return;
+    settlements.forEach(function (S, si) {
+      for (var k = 0; k < 3; k++) {
+        var fx = S.isl.x + Math.sin(si * 7.3 + k * 2.4) * S.isl.r * 0.45;
+        var fy = S.isl.y + Math.cos(si * 5.1 + k * 3.1) * S.isl.r * 0.4;
+        var fl = 0.7 + 0.3 * Math.sin(simTime * 9 + si * 3 + k * 2);
+        ctx.fillStyle = 'rgba(255, 122, 26, 0.85)';
+        ctx.beginPath(); ctx.arc(g2sX(fx), g2sY(fy), cellPx * 0.30 * fl, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(255, 205, 92, 0.9)';
+        ctx.beginPath(); ctx.arc(g2sX(fx), g2sY(fy), cellPx * 0.15 * fl, 0, Math.PI * 2); ctx.fill();
+      }
+    });
   }
   function checkStageEnd(dt) {
     if (!started || stageEnded) return;
@@ -1572,6 +1642,7 @@
     renderVoyageShip(pal);
     renderFactories();
     renderSmoke();
+    renderGreatWar();
     renderWarMark();
     renderPlagueMarks();
     // 舟
@@ -1713,7 +1784,7 @@
   var STEP = 1 / 120;
   function getState(litCount) {
     return {
-      version: 'sea-2.3',
+      version: 'sea-2.4',
       started: started,
       basinId: cart.basinId,
       simTime: Math.round(simTime * 10) / 10,
@@ -1736,6 +1807,7 @@
       market: settlements.some(function (X) { return !!X.marketTold; }),
       voyage: { colonies: coloniesFounded, sailing: !!voyageShip },
       factories: settlements.reduce(function (a, S) { return a + (S.factoryCount || 0); }, 0),
+      greatWar: { tension: worldTension, atWar: greatWarT > 0, wars: warsFought, recovery: recoveryT > 0 },
       settlements: settlements.map(function (S) { return { name: S.name, pop: Math.round(S.pop * 10) / 10, peak: Math.round(S.peak * 10) / 10, fields: Math.floor(S.fieldCount || 0) }; }),
       peopleShown: people.length,
       chronicle: chronicle.slice(-8),
@@ -1798,6 +1870,7 @@
     updateVoyage(dt);
     updateFactories(dt);
     updateSmoke(dt);
+    updateGreatWar(dt);
     checkStageEnd(dt);
     updateAudio(dtReal);
     renderWater(paletteNow);
@@ -1844,6 +1917,7 @@
     debugForceWar: function () { tension = 1; },
     debugStartPlague: function (i) { if (settlements[i]) startPlague(settlements[i], false); },
     debugLaunchVoyage: function () { settlements.forEach(function (S) { if (S.isl.port) S.pop = Math.max(S.pop, 58); }); voyageCooldown = 0; },
+    debugForceGreatWar: function () { blocsTold = true; if (greatWarT <= 0) startGreatWar(); },
     debugSetPopEach: function (arr) { settlements.forEach(function (S, i) { if (arr[i] != null) { S.pop = arr[i]; if (S.peak < arr[i]) S.peak = arr[i]; } }); },
     debugEndStage: function () { return stageEnded; },
     setTimeScale: function (s) { timeScale = Math.max(0.1, Math.min(30, s)); },
