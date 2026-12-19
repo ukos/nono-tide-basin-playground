@@ -142,7 +142,7 @@
     <button id="btn-continue" class="title-btn" type="button" style="display:none">つづきから</button>
     <button id="btn-history" class="title-btn" type="button">歴史を読む</button>
   </div>
-  <p class="title-ver">sea-3.1</p>
+  <p class="title-ver">sea-3.2</p>
 </div>
 
 <div id="end-card">
@@ -1880,6 +1880,66 @@
   function s2gY(sy) { return (sy - originY) / cellPx - 0.5; }
 
   var paletteNow = paletteAt(0.30);
+  // お盆: 世界の外周に木の盆を描く。外側は卓上の暗がり、縁の内側に水が落ち込む
+  function rrPath(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y); ctx.arc(x + w - r, y + r, r, -Math.PI / 2, 0);
+    ctx.lineTo(x + w, y + h - r); ctx.arc(x + w - r, y + h - r, r, 0, Math.PI / 2);
+    ctx.lineTo(x + r, y + h); ctx.arc(x + r, y + h - r, r, Math.PI / 2, Math.PI);
+    ctx.lineTo(x, y + r); ctx.arc(x + r, y + r, r, Math.PI, Math.PI * 1.5);
+    ctx.closePath();
+  }
+  function basinCol(r, g, b, light) { return 'rgb(' + Math.round(r * light) + ',' + Math.round(g * light) + ',' + Math.round(b * light) + ')'; }
+  function renderBasin(pal) {
+    var light = 0.36 + 0.64 * (1 - pal.night);
+    // 卓上
+    ctx.fillStyle = basinCol(24, 18, 13, light);
+    ctx.fillRect(0, 0, W, H);
+    var x0 = originX - 3.3 * cellPx, y0 = originY - 3.3 * cellPx;
+    var w0 = (GW + 6.6) * cellPx, h0 = (GH + 6.6) * cellPx, rad = 2.0 * cellPx;
+    // 盆の影
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    rrPath(x0 + cellPx * 0.3, y0 + cellPx * 0.55, w0, h0, rad); ctx.fill();
+    // 盆の天面（木）
+    var grd = ctx.createLinearGradient(x0, y0, x0 + w0, y0 + h0);
+    grd.addColorStop(0, basinCol(146, 102, 58, light));
+    grd.addColorStop(0.5, basinCol(122, 84, 46, light));
+    grd.addColorStop(1, basinCol(96, 64, 34, light));
+    ctx.fillStyle = grd;
+    rrPath(x0, y0, w0, h0, rad); ctx.fill();
+    // 内側への斜面（一段暗く）
+    ctx.fillStyle = basinCol(84, 56, 30, light);
+    rrPath(originX - 1.6 * cellPx, originY - 1.6 * cellPx, (GW + 3.2) * cellPx, (GH + 3.2) * cellPx, 1.1 * cellPx); ctx.fill();
+    // 天面の溝（装飾の罫）
+    ctx.strokeStyle = 'rgba(30, 18, 8, 0.35)';
+    ctx.lineWidth = Math.max(1, cellPx * 0.09);
+    rrPath(originX - 2.55 * cellPx, originY - 2.55 * cellPx, (GW + 5.1) * cellPx, (GH + 5.1) * cellPx, 1.5 * cellPx); ctx.stroke();
+  }
+  function renderBasinInner(pal) {
+    var light = 0.36 + 0.64 * (1 - pal.night);
+    var x0 = originX, y0 = originY, w0 = GW * cellPx, h0 = GH * cellPx, d = 1.15 * cellPx;
+    // 水面が縁より一段下にある陰
+    var g1 = ctx.createLinearGradient(0, y0, 0, y0 + d);
+    g1.addColorStop(0, 'rgba(8, 5, 2, 0.34)'); g1.addColorStop(1, 'rgba(8, 5, 2, 0)');
+    ctx.fillStyle = g1; ctx.fillRect(x0, y0, w0, d);
+    var g2 = ctx.createLinearGradient(0, y0 + h0, 0, y0 + h0 - d);
+    g2.addColorStop(0, 'rgba(8, 5, 2, 0.26)'); g2.addColorStop(1, 'rgba(8, 5, 2, 0)');
+    ctx.fillStyle = g2; ctx.fillRect(x0, y0 + h0 - d, w0, d);
+    var g3 = ctx.createLinearGradient(x0, 0, x0 + d, 0);
+    g3.addColorStop(0, 'rgba(8, 5, 2, 0.30)'); g3.addColorStop(1, 'rgba(8, 5, 2, 0)');
+    ctx.fillStyle = g3; ctx.fillRect(x0, y0, d, h0);
+    var g4 = ctx.createLinearGradient(x0 + w0, 0, x0 + w0 - d, 0);
+    g4.addColorStop(0, 'rgba(8, 5, 2, 0.22)'); g4.addColorStop(1, 'rgba(8, 5, 2, 0)');
+    ctx.fillStyle = g4; ctx.fillRect(x0 + w0 - d, y0, d, h0);
+    // 内壁のきわの光と溝
+    ctx.strokeStyle = 'rgba(255, 228, 170, ' + (0.16 * light + 0.04) + ')';
+    ctx.lineWidth = Math.max(1, cellPx * 0.07);
+    rrPath(x0 - 0.32 * cellPx, y0 - 0.32 * cellPx, w0 + 0.64 * cellPx, h0 + 0.64 * cellPx, 0.3 * cellPx); ctx.stroke();
+    ctx.strokeStyle = 'rgba(16, 9, 4, 0.55)';
+    ctx.lineWidth = Math.max(1, cellPx * 0.10);
+    rrPath(x0, y0, w0, h0, 0); ctx.stroke();
+  }
   function renderWater(pal) {
     var data = img.data;
     var light = 0.34 + 0.66 * (1 - pal.night);
@@ -2211,7 +2271,7 @@
   var STEP = 1 / 120;
   function getState(litCount) {
     return {
-      version: 'sea-3.1',
+      version: 'sea-3.2',
       started: started,
       tiltSensor: tiltSensorOn,
       basinId: cart.basinId,
@@ -2307,7 +2367,9 @@
     updateAgents(dt);
     checkStageEnd(dt);
     updateAudio(dtReal);
+    renderBasin(paletteNow);
     renderWater(paletteNow);
+    renderBasinInner(paletteNow);
     renderWorld(paletteNow);
     hudTick -= dtReal; stateTick -= dtReal;
     if (hudTick <= 0) {
