@@ -123,7 +123,7 @@
   <div class="title-menu">
     <button id="btn-start" class="title-btn" type="button">はじめから</button>
   </div>
-  <p class="title-ver">sea-2.5</p>
+  <p class="title-ver">sea-2.6</p>
 </div>
 
 <div id="end-card">
@@ -366,6 +366,18 @@
       networkText: '光の線が都と都を結び、知識は盆を瞬時に巡り始めた',
       expandPop: 400, expandEach: 40,
       causeExpand: '光の線に乗って、人々の世界は盆の外へ瞬時に広がり始めた',
+      islands: [
+        { x: 16, y: 28, radius: 11, hasVillage: true, lanternCount: 7, port: true, name: '西の巨大都市' },
+        { x: 48, y: 26, radius: 11, hasVillage: true, lanternCount: 7, port: false, name: '東の巨大都市' },
+        { x: 32, y: 12, radius: 8, hasVillage: true, lanternCount: 5, port: false, name: '北の学術都市' },
+        { x: 30, y: 50, radius: 9, hasVillage: true, lanternCount: 5, port: false, name: '南の港都' },
+        { x: 52, y: 50, radius: 7, hasVillage: true, lanternCount: 4, port: false, name: '島の都市' }
+      ] },
+    { id: 'stage11', label: '第十一期', title: '知能革命', houses: true, camp: false, port: true, canCollapse: true, farm: true, trade: true,
+      infoNet: true, factory: true, demoTrans: true, agents: true,
+      tradePairs: [[0, 1], [0, 2], [0, 3], [1, 2], [1, 4], [3, 4]],
+      expandPop: 430, expandEach: 45,
+      causeExpand: '人々と光の担い手は、共に盆の外へ広がっていった',
       islands: [
         { x: 16, y: 28, radius: 11, hasVillage: true, lanternCount: 7, port: true, name: '西の巨大都市' },
         { x: 48, y: 26, radius: 11, hasVillage: true, lanternCount: 7, port: false, name: '東の巨大都市' },
@@ -652,6 +664,7 @@
     if (S.outpost) cap += 20;
     if (S.factoryCount) cap += S.factoryCount * 12;
     if (S.ruinsT > 0) cap -= 10;
+    if (S.agents) cap += Math.floor(S.agents * 0.8);
     return cap;
   }
   var people = [];
@@ -783,12 +796,13 @@
     smokes = [];
     buildGreatWar();
     buildInfo();
+    buildAgents();
     stagePeakPop = totalPop();
   }
   function endStage(kind, cause) {
     if (stageEnded) return;
     stageEnded = true;
-    var kindLabel = kind === 'flourish' ? '繁栄' : (kind === 'expand' ? '広がり' : '衰亡');
+    var kindLabel = kind === 'flourish' ? '繁栄' : (kind === 'expand' ? '広がり' : (kind === 'transform' ? '変容' : '衰亡'));
     var years = Math.max(1, simYear() - stageStartYear + 1);
     addChronicle('【' + kindLabel + '】' + curStage.title + 'の時代が終わった ― ' + cause);
     endTitle.textContent = curStage.label + '「' + curStage.title + '」 ― ' + kindLabel;
@@ -1270,6 +1284,64 @@
       ctx.beginPath(); ctx.arc(g2sX(S.isl.x), g2sY(S.isl.y), S.isl.r * cellPx * 1.04, 0, Math.PI * 2); ctx.stroke();
     });
   }
+  var agentsBorn = false, alienRippleDone = false;
+  function buildAgents() { agentsBorn = false; alienRippleDone = false; }
+  function agentTotals() {
+    var a = 0, p = 0;
+    settlements.forEach(function (S) { a += (S.agents || 0); p += S.pop; });
+    return { a: a, p: p };
+  }
+  function updateAgents(dt) {
+    if (!curStage.agents) return;
+    if (!agentsBorn && infoActive) {
+      var best = null;
+      settlements.forEach(function (S) { if (!best || S.pop > best.pop) best = S; });
+      if (best && best.pop >= 90) {
+        best.agents = 3; agentsBorn = true;
+        addChronicle(best.name + ' に光の担い手が生まれた ― 人の形をしていない、新しい担い手');
+      }
+    }
+    if (!agentsBorn) return;
+    settlements.forEach(function (S) {
+      if (S.agents > 0) S.agents = Math.min(400, S.agents + S.agents * 0.05 * dt * (1 + S.pop / 200));
+    });
+    infoLinks.forEach(function (L) {
+      var A = settlements[L.a], B = settlements[L.b];
+      if (!A || !B || !L.lit) return;
+      if (A.agents >= 20 && !(B.agents > 0)) { B.agents = 2; addChronicle('光の担い手は ' + B.name + ' へも広がった'); }
+      if (B.agents >= 20 && !(A.agents > 0)) { A.agents = 2; addChronicle('光の担い手は ' + A.name + ' へも広がった'); }
+    });
+    var T = agentTotals();
+    if (!alienRippleDone && T.a >= T.p * 0.6 && T.a > 30) {
+      alienRippleDone = true;
+      var host = null;
+      settlements.forEach(function (S) { if (!host || (S.agents || 0) > (host.agents || 0)) host = S; });
+      if (host) {
+        var ang = Math.random() * Math.PI * 2, rr = host.isl.r + 3;
+        addRipple(host.isl.x + Math.cos(ang) * rr, host.isl.y + Math.sin(ang) * rr, 0.9, 2.4);
+      }
+      addChronicle('――誰かが、水面に触れた');
+    }
+    if (!stageEnded && T.a >= T.p && T.a > 50 && settlements.every(function (S) { return (S.agents || 0) > 0; })) {
+      endStage('transform', '盆の住人は、人間だけではなくなった');
+    }
+  }
+  function renderAgents() {
+    if (!curStage.agents) return;
+    settlements.forEach(function (S, si) {
+      var n = Math.min(36, Math.ceil(S.agents || 0));
+      for (var i = 0; i < n; i++) {
+        var h1 = Math.sin(si * 91.7 + i * 37.7) * 43758.5453; h1 = h1 - Math.floor(h1);
+        var h2 = Math.sin(si * 57.3 + i * 91.3) * 24634.6345; h2 = h2 - Math.floor(h2);
+        var ox = (h1 - 0.5) * S.isl.r * 1.3, oy = (h2 - 0.5) * S.isl.r * 1.1 - Math.sin(simTime * 1.4 + i * 1.7) * 0.3;
+        var px = g2sX(S.isl.x + ox), py = g2sY(S.isl.y + oy);
+        ctx.fillStyle = 'rgba(140, 225, 255, 0.28)';
+        ctx.beginPath(); ctx.arc(px, py, cellPx * 0.34, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(225, 250, 255, 0.95)';
+        ctx.beginPath(); ctx.arc(px, py, cellPx * 0.13, 0, Math.PI * 2); ctx.fill();
+      }
+    });
+  }
   function checkStageEnd(dt) {
     if (!started || stageEnded) return;
     var tot = totalPop();
@@ -1708,6 +1780,7 @@
     // 人々（棒人間）
     renderInfo(pal);
     drawPeople(pal);
+    renderAgents();
     renderTradeBoat(pal);
     renderVoyageShip(pal);
     renderFactories();
@@ -1854,7 +1927,7 @@
   var STEP = 1 / 120;
   function getState(litCount) {
     return {
-      version: 'sea-2.5',
+      version: 'sea-2.6',
       started: started,
       basinId: cart.basinId,
       simTime: Math.round(simTime * 10) / 10,
@@ -1879,6 +1952,7 @@
       factories: settlements.reduce(function (a, S) { return a + (S.factoryCount || 0); }, 0),
       greatWar: { tension: worldTension, atWar: greatWarT > 0, wars: warsFought, recovery: recoveryT > 0 },
       info: { links: infoLinks.filter(function (L) { return L.lit; }).length, active: infoActive, mega: settlements.filter(function (X) { return !!X.mega; }).length },
+      agents: Math.round(agentTotals().a), alienRipple: alienRippleDone,
       settlements: settlements.map(function (S) { return { name: S.name, pop: Math.round(S.pop * 10) / 10, peak: Math.round(S.peak * 10) / 10, fields: Math.floor(S.fieldCount || 0) }; }),
       peopleShown: people.length,
       chronicle: chronicle.slice(-8),
@@ -1943,6 +2017,7 @@
     updateSmoke(dt);
     updateGreatWar(dt);
     updateInfo(dt);
+    updateAgents(dt);
     checkStageEnd(dt);
     updateAudio(dtReal);
     renderWater(paletteNow);
@@ -1990,6 +2065,7 @@
     debugStartPlague: function (i) { if (settlements[i]) startPlague(settlements[i], false); },
     debugLaunchVoyage: function () { settlements.forEach(function (S) { if (S.isl.port) S.pop = Math.max(S.pop, 58); }); voyageCooldown = 0; },
     debugForceGreatWar: function () { blocsTold = true; if (greatWarT <= 0) startGreatWar(); },
+    debugSeedAgents: function (n) { settlements.forEach(function (S) { S.agents = Math.max(S.agents || 0, n); }); agentsBorn = true; },
     debugSetPopEach: function (arr) { settlements.forEach(function (S, i) { if (arr[i] != null) { S.pop = arr[i]; if (S.peak < arr[i]) S.peak = arr[i]; } }); },
     debugEndStage: function () { return stageEnded; },
     setTimeScale: function (s) { timeScale = Math.max(0.1, Math.min(30, s)); },
