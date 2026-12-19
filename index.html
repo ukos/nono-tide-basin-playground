@@ -123,7 +123,7 @@
   <div class="title-menu">
     <button id="btn-start" class="title-btn" type="button">はじめから</button>
   </div>
-  <p class="title-ver">sea-1.8</p>
+  <p class="title-ver">sea-1.9</p>
 </div>
 
 <div id="end-card">
@@ -287,6 +287,15 @@
         { x: 19, y: 29, radius: 15, hasVillage: true, lanternCount: 7, port: false, name: '川辺の都市' },
         { x: 47, y: 25, radius: 11, hasVillage: true, lanternCount: 5, port: false, name: '丘の都市' },
         { x: 33, y: 50, radius: 5, hasVillage: true, lanternCount: 2, port: false, name: '川下の村' }
+      ] },
+    { id: 'stage4', label: '第四期', title: '帝国', houses: true, camp: false, port: false, canCollapse: true, farm: true, trade: true, empire: true,
+      expandPop: 150, expandEach: 30,
+      causeExpand: '盆は一つの帝国のもとに統一され、その版図は盆の外へと広がり始めた',
+      islands: [
+        { x: 20, y: 28, radius: 17, hasVillage: true, lanternCount: 8, port: false, name: '帝都' },
+        { x: 47, y: 21, radius: 11, hasVillage: true, lanternCount: 5, port: false, name: '東の都' },
+        { x: 44, y: 45, radius: 9, hasVillage: true, lanternCount: 4, port: false, name: '南の都' },
+        { x: 30, y: 52, radius: 5, hasVillage: true, lanternCount: 2, port: false, name: '辺境の村' }
       ] }
   ];
   var curStage = STAGES[0], stageIdx = 0;
@@ -546,7 +555,7 @@
       var base = isl.port ? 14 : (curStage.camp ? 11 : 9);
       settlements.push({
         isl: isl, name: isl.name || '集落', color: SETTLE_COLORS[settlements.length % SETTLE_COLORS.length],
-        pop: base, peak: base, omen: 0, omenTold: false, hardshipTold: -1e9,
+        pop: base, peak: base, omen: 0, omenTold: false, hardshipTold: -1e9, empire: false, empireTimer: 0, warT: 0,
         houses: houses.filter(function (h) { var dx = h.x - isl.x, dy = h.y - isl.y; return dx * dx + dy * dy < isl.r * isl.r; }),
         lanternN: isl.lanterns || 0
       });
@@ -585,12 +594,13 @@
     var night = paletteNow.night, si, i;
     for (si = 0; si < settlements.length; si++) {
       var S = settlements[si], K = settleCapacity(S);
-      var growth = 0.016 * (0.30 + 0.90 * bridge.calmness) * (1 + 0.6 * S.omen) * ((S.tradeCity && tradeActive) ? 1.3 : 1);
+      var growth = 0.016 * (0.30 + 0.90 * bridge.calmness) * (1 + 0.6 * S.omen) * ((S.tradeCity && tradeActive) ? 1.3 : 1) * ((curStage.empire && (S.empire || S === settlements[0])) ? 1.1 : 1);
       var dPop = S.pop * growth * (1 - S.pop / K) * dt;
-      if (bridge.waveEnergy > 0.55) dPop -= S.pop * 0.05 * (bridge.waveEnergy - 0.55) * dt;
+      if (bridge.waveEnergy > 0.55) dPop -= S.pop * 0.05 * (bridge.waveEnergy - 0.55) * dt * ((curStage.empire && (S.empire || S === settlements[0])) ? 0.5 : 1);
       S.pop = Math.max(2, S.pop + dPop);
       if (S.pop > S.peak) S.peak = S.pop;
       S.omen = Math.max(0, S.omen - dt / 25);
+      if (S.warT > 0) S.warT -= dt;
       if (S.peak - S.pop >= 4 && S.pop < S.peak * 0.85 && simTime - S.hardshipTold > 90) {
         S.hardshipTold = simTime; S.peak = S.pop;
         addChronicle(S.name + 'は嵐の季節に苦しんだ');
@@ -616,7 +626,7 @@
       if (P.mode === 'walk') {
         if (dist < 0.08) { P.mode = night > 0.55 ? 'rest' : 'work'; P.timer = 1.5 + rnd() * 3.5; }
         else {
-          var sp = P.speed * (1 + bridge.waveEnergy * 0.3);
+          var sp = P.speed * (1 + bridge.waveEnergy * 0.3) * (P.S.warT > 0 ? 1.8 : 1);
           var nx = P.x + dx / dist * sp * dt, ny = P.y + dy / dist * sp * dt;
           if (isLandCell(Math.round(nx), Math.round(ny))) { P.x = nx; P.y = ny; P.phase += dt * 9 * sp; }
           else { P.mode = 'idle'; P.timer = 0.3; }
@@ -685,6 +695,7 @@
     if (logIt) addChronicle('―― ' + curStage.label + '「' + curStage.title + '」 ――');
     buildSettlements(!!logIt);
     buildTrade();
+    buildEmpire();
     stagePeakPop = totalPop();
   }
   function endStage(kind, cause) {
@@ -801,6 +812,59 @@
     ctx.fillStyle = '#d9a441';
     ctx.fillRect(-bl * 0.16, -bl * 0.05, bl * 0.32, bl * 0.3);
     ctx.restore();
+  }
+  var tension = 0, warMark = { x: 0, y: 0, t: 0 }, unifiedTold = false;
+  function buildEmpire() { tension = 0; warMark.t = 0; unifiedTold = false; }
+  function updateEmpire(dt) {
+    if (!curStage.empire || settlements.length < 2) return;
+    var cap = settlements[0], i, S;
+    // 統合: 帝都が育つと、ほかの集落が版図に加わる（人の色も帝都の金にそろう）
+    if (cap.pop >= 60) {
+      for (i = 1; i < settlements.length; i++) {
+        S = settlements[i];
+        if (S.empire) continue;
+        S.empireTimer += dt * (S.pop >= 25 ? 1 : 0.3);
+        if (S.empireTimer > 12) {
+          S.empire = true;
+          S.color = cap.color;
+          addChronicle(S.name + ' が帝国の版図に加わった');
+        }
+      }
+    }
+    if (!unifiedTold && settlements.every(function (X) { return X === cap || X.empire; })) {
+      unifiedTold = true;
+      addChronicle('盆は一つの帝国のもとに統一された');
+    }
+    // 争い: 統一されていない大都市どうしの緊張。凪の海は緊張を和らげる
+    if (warMark.t > 0) warMark.t -= dt;
+    var A = null, B = null;
+    for (i = 1; i < settlements.length; i++) {
+      S = settlements[i];
+      if (S.empire) continue;
+      if (!A || S.pop > A.pop) { B = A; A = S; } else if (!B || S.pop > B.pop) { B = S; }
+    }
+    if (A && B && A.pop >= 45 && B.pop >= 45) {
+      tension += dt * 0.008 * (1.15 - bridge.calmness) * (tradeActive ? 0.6 : 1);
+      if (tension >= 1) {
+        tension = 0.35;
+        A.pop *= 0.85; B.pop *= 0.85;
+        A.warT = 4; B.warT = 4;
+        warMark.x = (A.isl.x + B.isl.x) / 2; warMark.y = (A.isl.y + B.isl.y) / 2; warMark.t = 4;
+        addChronicle(A.name + ' と ' + B.name + ' の争いが起きた。多くの命が失われた');
+      }
+    } else {
+      tension = Math.max(0, tension - dt * 0.01);
+    }
+  }
+  function renderWarMark() {
+    if (warMark.t <= 0) return;
+    var sx = g2sX(warMark.x), sy = g2sY(warMark.y), s = cellPx * (1.1 + (4 - warMark.t) * 0.25);
+    ctx.strokeStyle = 'rgba(255, 92, 60, ' + Math.min(1, warMark.t / 1.5) + ')';
+    ctx.lineWidth = Math.max(1.6, cellPx * 0.14);
+    ctx.beginPath();
+    ctx.moveTo(sx - s, sy - s); ctx.lineTo(sx + s, sy + s);
+    ctx.moveTo(sx + s, sy - s); ctx.lineTo(sx - s, sy + s);
+    ctx.stroke();
   }
   function checkStageEnd(dt) {
     if (!started || stageEnded) return;
@@ -1238,6 +1302,7 @@
     // 人々（棒人間）
     drawPeople(pal);
     renderTradeBoat(pal);
+    renderWarMark();
     // 舟
     for (i = 0; i < boats.length; i++) {
       var B = boats[i];
@@ -1377,7 +1442,7 @@
   var STEP = 1 / 120;
   function getState(litCount) {
     return {
-      version: 'sea-1.8',
+      version: 'sea-1.9',
       started: started,
       basinId: cart.basinId,
       simTime: Math.round(simTime * 10) / 10,
@@ -1394,6 +1459,7 @@
       population: Math.round(totalPop() * 10) / 10,
       fields: settlements.reduce(function (a, S) { return a + Math.floor(S.fieldCount || 0); }, 0),
       trade: { active: tradeActive, trips: tradeBoat ? tradeBoat.trips : 0 },
+      empire: { unified: settlements.filter(function (X, xi) { return xi === 0 || X.empire; }).length, tension: Math.round(tension * 100) / 100 },
       settlements: settlements.map(function (S) { return { name: S.name, pop: Math.round(S.pop * 10) / 10, peak: Math.round(S.peak * 10) / 10, fields: Math.floor(S.fieldCount || 0) }; }),
       peopleShown: people.length,
       chronicle: chronicle.slice(-8),
@@ -1449,6 +1515,7 @@
     updatePeople(dt);
     updateFarms(dt);
     updateTrade(dt);
+    updateEmpire(dt);
     checkStageEnd(dt);
     updateAudio(dtReal);
     renderWater(paletteNow);
@@ -1492,6 +1559,8 @@
     viewInfo: function () { return { scale: Math.round(viewC.scale * 1000) / 1000, cx: Math.round(viewC.cx * 10) / 10, cy: Math.round(viewC.cy * 10) / 10, cellPx: Math.round(cellPx * 100) / 100, originX: Math.round(originX), originY: Math.round(originY) }; },
     debugKillPop: function () { settlements.forEach(function (S) { S.pop = 2; }); },
     debugSetPop: function (v) { settlements.forEach(function (S) { S.pop = v; if (S.peak < v) S.peak = v; }); },
+    debugForceWar: function () { tension = 1; },
+    debugSetPopEach: function (arr) { settlements.forEach(function (S, i) { if (arr[i] != null) { S.pop = arr[i]; if (S.peak < arr[i]) S.peak = arr[i]; } }); },
     debugEndStage: function () { return stageEnded; },
     setTimeScale: function (s) { timeScale = Math.max(0.1, Math.min(30, s)); },
     boats: function () { return boats.map(function (B) { return { x: Math.round(B.x * 10) / 10, y: Math.round(B.y * 10) / 10, state: B.state }; }); }
