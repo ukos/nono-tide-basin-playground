@@ -142,7 +142,7 @@
     <button id="btn-continue" class="title-btn" type="button" style="display:none">つづきから</button>
     <button id="btn-history" class="title-btn" type="button">歴史を読む</button>
   </div>
-  <p class="title-ver">sea-3.2</p>
+  <p class="title-ver">sea-3.3</p>
 </div>
 
 <div id="end-card">
@@ -786,6 +786,23 @@
     }
   }
   computePort();
+  // 家の置き場所: 足元まわりがすべて陸で、家同士・木と重ならないこと
+  function houseSpotFree(x, y, s, ignoreTrees) {
+    var hw = 1.5 * s, up = 1.5 * s, dn = 1.0 * s;
+    var pts = [[0, 0], [hw * 0.92, dn * 0.75], [-hw * 0.92, dn * 0.75], [hw * 0.92, -up * 0.5], [-hw * 0.92, -up * 0.5], [0, dn], [0, -up * 0.8]];
+    for (var pi = 0; pi < pts.length; pi++) if (!isLandCell(Math.round(x + pts[pi][0]), Math.round(y + pts[pi][1]))) return false;
+    for (var hj = 0; hj < houses.length; hj++) {
+      var dxh = houses[hj].x - x, dyh = houses[hj].y - y, mh = (houses[hj].s + s) * 1.42;
+      if (dxh * dxh + dyh * dyh < mh * mh) return false;
+    }
+    if (!ignoreTrees) {
+      for (var tj = 0; tj < trees.length; tj++) {
+        var dxt = trees[tj].x - x, dyt = trees[tj].y - y, mt = (1.5 * s + 1.2 * trees[tj].s) * 0.95;
+        if (dxt * dxt + dyt * dyt < mt * mt) return false;
+      }
+    }
+    return true;
+  }
   function buildVillageProps() {
     lanterns = []; houses = []; trees = []; mines = [];
     islands.forEach(function (isl, k) {
@@ -799,20 +816,41 @@
         if (isLandCell(Math.round(lx), Math.round(ly))) { lanterns.push({ x: lx, y: ly, phase: rnd() * Math.PI * 2, lit: 0 }); break; }
       }
     }
-    var nh = curStage.houses ? (isl.r >= 7 ? 3 : 2) : 0;
-    for (j = 0; j < nh; j++) {
-      for (var ht = 0; ht < 8; ht++) {
-        ang = rnd() * Math.PI * 2; rr = Math.min(isl.r, 12) * (0.18 + rnd() * 0.3);
-        var hx2 = isl.x + Math.cos(ang) * rr, hy2 = isl.y + Math.sin(ang) * rr;
-        if (isLandCell(Math.round(hx2), Math.round(hy2))) { houses.push({ x: hx2, y: hy2, s: 0.8 + rnd() * 0.5, roof: rnd() * 0.5 }); break; }
-      }
-    }
     var nt = isl.grass ? 0 : Math.floor(isl.r * 1.6);
     for (j = 0; j < nt; j++) {
       ang = rnd() * Math.PI * 2; rr = isl.r * (0.3 + rnd() * 0.6);
       var tx = isl.x + Math.cos(ang) * rr, ty = isl.y + Math.sin(ang) * rr;
       if (!isLandCell(Math.round(tx), Math.round(ty))) continue;
-      trees.push({ x: tx, y: ty, s: 0.6 + rnd() * 0.8 });
+      var ts = 0.6 + rnd() * 0.8, onHouse = false;
+      for (var hj2 = 0; hj2 < houses.length; hj2++) {
+        var dxh2 = houses[hj2].x - tx, dyh2 = houses[hj2].y - ty, mh2 = (1.5 * houses[hj2].s + 1.2 * ts) * 0.95;
+        if (dxh2 * dxh2 + dyh2 * dyh2 < mh2 * mh2) { onHouse = true; break; }
+      }
+      if (onHouse) continue;
+      trees.push({ x: tx, y: ty, s: ts });
+    }
+    var nh = curStage.houses ? (isl.r >= 7 ? 3 : 2) : 0;
+    for (j = 0; j < nh; j++) {
+      var hs = 0.8 + rnd() * 0.5, placedH = false;
+      for (var ht = 0; ht < 16 && !placedH; ht++) {
+        ang = rnd() * Math.PI * 2; rr = Math.min(isl.r, 12) * (0.18 + rnd() * 0.3);
+        var hx2 = isl.x + Math.cos(ang) * rr, hy2 = isl.y + Math.sin(ang) * rr;
+        if (houseSpotFree(hx2, hy2, hs, false)) { houses.push({ x: hx2, y: hy2, s: hs, roof: rnd() * 0.5 }); placedH = true; }
+      }
+      if (!placedH) {
+        // 空きがなければ木をどけて建てる。水と家同士の重なりは譲らない
+        for (var ht2 = 0; ht2 < 10 && !placedH; ht2++) {
+          ang = rnd() * Math.PI * 2; rr = Math.min(isl.r, 12) * (0.18 + rnd() * 0.3);
+          var hx3 = isl.x + Math.cos(ang) * rr, hy3 = isl.y + Math.sin(ang) * rr;
+          if (houseSpotFree(hx3, hy3, hs, true)) {
+            for (var tj = trees.length - 1; tj >= 0; tj--) {
+              var ddx = trees[tj].x - hx3, ddy = trees[tj].y - hy3, mtr = (1.5 * hs + 1.2 * trees[tj].s) * 0.95;
+              if (ddx * ddx + ddy * ddy < mtr * mtr) trees.splice(tj, 1);
+            }
+            houses.push({ x: hx3, y: hy3, s: hs, roof: rnd() * 0.5 }); placedH = true;
+          }
+        }
+      }
     }
     if (isl.mine) {
       var mangs = [-0.8, -1.6, 0.2, -2.4, 1.2];
@@ -2271,7 +2309,7 @@
   var STEP = 1 / 120;
   function getState(litCount) {
     return {
-      version: 'sea-3.2',
+      version: 'sea-3.3',
       started: started,
       tiltSensor: tiltSensorOn,
       basinId: cart.basinId,
@@ -2411,6 +2449,7 @@
     debugKillPop: function () { settlements.forEach(function (S) { S.pop = 2; }); },
     debugSetPop: function (v) { settlements.forEach(function (S) { S.pop = v; if (S.peak < v) S.peak = v; }); },
     debugIsLand: function (x, y) { return isLandCell(x, y); },
+    debugProps: function () { return { houses: houses.map(function (h) { return { x: h.x, y: h.y, s: h.s }; }), trees: trees.map(function (t) { return { x: t.x, y: t.y, s: t.s }; }) }; },
     debugBoats: function () { return tradeBoats.map(function (tb) { return { a: tb.a.name, b: tb.b.name, x: Math.round(tb.x * 10) / 10, y: Math.round(tb.y * 10) / 10, state: tb.state, trips: tb.trips, tx: tb.target ? Math.round(tb.target.x * 10) / 10 : null, ty: tb.target ? Math.round(tb.target.y * 10) / 10 : null }; }); },
     debugTerrain: function () { return { riverCells: terrainStats.riverCells, trees: trees.length, mines: mines.length, houses: houses.length }; },
     debugForceWar: function () { tension = 1; },
