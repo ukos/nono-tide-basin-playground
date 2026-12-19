@@ -123,7 +123,7 @@
   <div class="title-menu">
     <button id="btn-start" class="title-btn" type="button">はじめから</button>
   </div>
-  <p class="title-ver">sea-1.9</p>
+  <p class="title-ver">sea-2.0</p>
 </div>
 
 <div id="end-card">
@@ -296,6 +296,19 @@
         { x: 47, y: 21, radius: 11, hasVillage: true, lanternCount: 5, port: false, name: '東の都' },
         { x: 44, y: 45, radius: 9, hasVillage: true, lanternCount: 4, port: false, name: '南の都' },
         { x: 30, y: 52, radius: 5, hasVillage: true, lanternCount: 2, port: false, name: '辺境の村' }
+      ] },
+    { id: 'stage5', label: '第五期', title: '大帝国', houses: true, camp: false, port: false, canCollapse: true, farm: true, trade: true,
+      tradePairs: [[0, 2], [0, 4], [2, 4]], capitalIdx: [0, 2, 4], walls: true,
+      networkText: '三大帝国の交易網が盆を結んだ',
+      expandPop: 200, expandEach: 22,
+      causeExpand: '三大帝国の版図と交易網は盆の隅々まで届き、人々の世界はさらに外へ広がり始めた',
+      islands: [
+        { x: 17, y: 24, radius: 12, hasVillage: true, lanternCount: 7, port: false, name: '西の帝都' },
+        { x: 14, y: 44, radius: 6, hasVillage: true, lanternCount: 3, port: false, name: '西の町' },
+        { x: 45, y: 17, radius: 11, hasVillage: true, lanternCount: 6, port: false, name: '北の帝都' },
+        { x: 52, y: 36, radius: 6, hasVillage: true, lanternCount: 3, port: false, name: '北の町' },
+        { x: 40, y: 48, radius: 10, hasVillage: true, lanternCount: 6, port: false, name: '南の帝都' },
+        { x: 24, y: 52, radius: 5, hasVillage: true, lanternCount: 2, port: false, name: '南の町' }
       ] }
   ];
   var curStage = STAGES[0], stageIdx = 0;
@@ -594,9 +607,9 @@
     var night = paletteNow.night, si, i;
     for (si = 0; si < settlements.length; si++) {
       var S = settlements[si], K = settleCapacity(S);
-      var growth = 0.016 * (0.30 + 0.90 * bridge.calmness) * (1 + 0.6 * S.omen) * ((S.tradeCity && tradeActive) ? 1.3 : 1) * ((curStage.empire && (S.empire || S === settlements[0])) ? 1.1 : 1);
+      var growth = 0.016 * (0.30 + 0.90 * bridge.calmness) * (1 + 0.6 * S.omen) * ((S.tradeCity && tradeActive) ? 1.3 : 1) * ((curStage.empire && (S.empire || S === settlements[0])) ? 1.1 : 1) * ((S.isCapital && networkActive) ? 1.15 : 1);
       var dPop = S.pop * growth * (1 - S.pop / K) * dt;
-      if (bridge.waveEnergy > 0.55) dPop -= S.pop * 0.05 * (bridge.waveEnergy - 0.55) * dt * ((curStage.empire && (S.empire || S === settlements[0])) ? 0.5 : 1);
+      if (bridge.waveEnergy > 0.55) dPop -= S.pop * 0.05 * (bridge.waveEnergy - 0.55) * dt * ((S.walled || (curStage.empire && (S.empire || S === settlements[0]))) ? 0.5 : 1);
       S.pop = Math.max(2, S.pop + dPop);
       if (S.pop > S.peak) S.peak = S.pop;
       S.omen = Math.max(0, S.omen - dt / 25);
@@ -694,6 +707,7 @@
     document.getElementById('basin-title').textContent = curStage.title;
     if (logIt) addChronicle('―― ' + curStage.label + '「' + curStage.title + '」 ――');
     buildSettlements(!!logIt);
+    settlements.forEach(function (S, i) { S.isCapital = (curStage.capitalIdx || []).indexOf(i) >= 0; S.walled = false; });
     buildTrade();
     buildEmpire();
     stagePeakPop = totalPop();
@@ -741,7 +755,7 @@
       }
     });
   }
-  var tradeBoat = null, tradeActive = false;
+  var tradeBoats = [], tradeActive = false, networkActive = false, networkTold = false;
   function shorePoint(fromIsl, toIsl) {
     var ang = Math.atan2(toIsl.y - fromIsl.y, toIsl.x - fromIsl.x), rr;
     for (rr = fromIsl.r + 1; rr < fromIsl.r + 6; rr += 0.5) {
@@ -751,46 +765,51 @@
     return { x: fromIsl.x + Math.cos(ang) * (fromIsl.r + 2), y: fromIsl.y + Math.sin(ang) * (fromIsl.r + 2) };
   }
   function buildTrade() {
-    tradeBoat = null; tradeActive = false;
+    tradeBoats = []; tradeActive = false; networkActive = false; networkTold = false;
     settlements.forEach(function (S) { S.tradeCity = false; });
     if (!curStage.trade || settlements.length < 2) return;
-    var A = settlements[0], B = settlements[1];
-    A.tradeCity = true; B.tradeCity = true;
-    var home = shorePoint(A.isl, B.isl);
-    tradeBoat = { a: A, b: B, x: home.x, y: home.y, side: 'a', state: 'wait', timer: 8, target: null, trips: 0, heading: 0 };
+    var pairs = curStage.tradePairs || [[0, 1]];
+    pairs.forEach(function (pr) {
+      var A = settlements[pr[0]], B = settlements[pr[1]];
+      if (!A || !B) return;
+      A.tradeCity = true; B.tradeCity = true;
+      var home = shorePoint(A.isl, B.isl);
+      tradeBoats.push({ a: A, b: B, x: home.x, y: home.y, side: 'a', state: 'wait', timer: 8, target: null, trips: 0, heading: 0 });
+    });
   }
   function updateTrade(dt) {
-    if (!tradeBoat) { tradeActive = false; return; }
-    var tb = tradeBoat;
-    tradeActive = tb.trips > 0;
-    if (tb.state === 'wait') {
-      if (tb.a.pop >= 30 && tb.b.pop >= 30) {
-        tb.timer -= dt;
-        if (tb.timer <= 0) {
-          var dest = tb.side === 'a' ? tb.b : tb.a;
-          var from = tb.side === 'a' ? tb.a : tb.b;
-          tb.target = shorePoint(dest.isl, from.isl);
-          tb.state = 'sail';
+    tradeActive = tradeBoats.some(function (tb) { return tb.trips > 0; });
+    networkActive = tradeBoats.length > 1 && tradeBoats.every(function (tb) { return tb.trips > 0; });
+    if (networkActive && !networkTold) { networkTold = true; addChronicle(curStage.networkText || '交易網が盆の都を結んだ'); }
+    tradeBoats.forEach(function (tb) {
+      if (tb.state === 'wait') {
+        if (tb.a.pop >= 30 && tb.b.pop >= 30) {
+          tb.timer -= dt;
+          if (tb.timer <= 0) {
+            var dest = tb.side === 'a' ? tb.b : tb.a;
+            var from = tb.side === 'a' ? tb.a : tb.b;
+            tb.target = shorePoint(dest.isl, from.isl);
+            tb.state = 'sail';
+          }
         }
+        return;
       }
-      return;
-    }
-    var dx = tb.target.x - tb.x, dy = tb.target.y - tb.y, d = Math.hypot(dx, dy);
-    var step = 2.4 * dt;
-    if (d <= step) {
-      tb.x = tb.target.x; tb.y = tb.target.y;
-      tb.side = tb.side === 'a' ? 'b' : 'a';
-      tb.trips++;
-      tb.state = 'wait'; tb.timer = 7;
-      if (tb.trips === 1) addChronicle('交易船が ' + tb.b.name + ' へ渡り、都と都が結ばれた');
-    } else {
-      tb.heading = Math.atan2(dy, dx);
-      tb.x += dx / d * step; tb.y += dy / d * step;
-    }
+      var dx = tb.target.x - tb.x, dy = tb.target.y - tb.y, d = Math.hypot(dx, dy);
+      var step = 2.4 * dt;
+      if (d <= step) {
+        tb.x = tb.target.x; tb.y = tb.target.y;
+        tb.side = tb.side === 'a' ? 'b' : 'a';
+        tb.trips++;
+        tb.state = 'wait'; tb.timer = 7;
+        if (tb.trips === 1 && tradeBoats.length === 1) addChronicle('交易船が ' + tb.b.name + ' へ渡り、都と都が結ばれた');
+      } else {
+        tb.heading = Math.atan2(dy, dx);
+        tb.x += dx / d * step; tb.y += dy / d * step;
+      }
+    });
   }
   function renderTradeBoat(pal) {
-    if (!tradeBoat) return;
-    var tb = tradeBoat;
+    tradeBoats.forEach(function (tb) {
     var sx = g2sX(tb.x), sy = g2sY(tb.y);
     var bob = sampleH(tb.x, tb.y);
     ctx.save();
@@ -812,6 +831,7 @@
     ctx.fillStyle = '#d9a441';
     ctx.fillRect(-bl * 0.16, -bl * 0.05, bl * 0.32, bl * 0.3);
     ctx.restore();
+    });
   }
   var tension = 0, warMark = { x: 0, y: 0, t: 0 }, unifiedTold = false;
   function buildEmpire() { tension = 0; warMark.t = 0; unifiedTold = false; }
@@ -865,6 +885,28 @@
     ctx.moveTo(sx - s, sy - s); ctx.lineTo(sx + s, sy + s);
     ctx.moveTo(sx + s, sy - s); ctx.lineTo(sx - s, sy + s);
     ctx.stroke();
+  }
+  function updateWalls(dt) {
+    if (!curStage.walls) return;
+    settlements.forEach(function (S) {
+      if (S.isCapital && !S.walled && S.pop >= 80) {
+        S.walled = true;
+        addChronicle(S.name + ' を城壁が巡った');
+      }
+    });
+  }
+  function renderWalls() {
+    if (!curStage.walls) return;
+    settlements.forEach(function (S) {
+      if (!S.walled) return;
+      ctx.strokeStyle = 'rgba(196, 178, 138, 0.85)';
+      ctx.lineWidth = Math.max(1.4, cellPx * 0.16);
+      ctx.setLineDash([cellPx * 0.55, cellPx * 0.28]);
+      ctx.beginPath();
+      ctx.arc(g2sX(S.isl.x), g2sY(S.isl.y), S.isl.r * cellPx * 0.94, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    });
   }
   function checkStageEnd(dt) {
     if (!started || stageEnded) return;
@@ -1253,6 +1295,7 @@
       ctx.fillRect(mx - w * 0.34, my - h * 1.75, w * 0.68, h * 0.7);
       if (pal.night > 0.4) { ctx.fillStyle = 'rgba(255, 190, 90, 0.95)'; ctx.beginPath(); ctx.arc(mx, my - h * 1.95, Math.max(1.2, cellPx * 0.13), 0, Math.PI * 2); ctx.fill(); }
     });
+    renderWalls();
     if (curStage.port) {
     // 港の桟橋
     ctx.strokeStyle = 'rgba(74, 54, 38, 0.9)';
@@ -1442,7 +1485,7 @@
   var STEP = 1 / 120;
   function getState(litCount) {
     return {
-      version: 'sea-1.9',
+      version: 'sea-2.0',
       started: started,
       basinId: cart.basinId,
       simTime: Math.round(simTime * 10) / 10,
@@ -1458,8 +1501,9 @@
       boatsOut: boatsOutCount(),
       population: Math.round(totalPop() * 10) / 10,
       fields: settlements.reduce(function (a, S) { return a + Math.floor(S.fieldCount || 0); }, 0),
-      trade: { active: tradeActive, trips: tradeBoat ? tradeBoat.trips : 0 },
+      trade: { active: tradeActive, trips: tradeBoats.reduce(function (a, tb) { return a + tb.trips; }, 0), network: networkActive },
       empire: { unified: settlements.filter(function (X, xi) { return xi === 0 || X.empire; }).length, tension: Math.round(tension * 100) / 100 },
+      walled: settlements.filter(function (X) { return X.walled; }).length,
       settlements: settlements.map(function (S) { return { name: S.name, pop: Math.round(S.pop * 10) / 10, peak: Math.round(S.peak * 10) / 10, fields: Math.floor(S.fieldCount || 0) }; }),
       peopleShown: people.length,
       chronicle: chronicle.slice(-8),
@@ -1516,6 +1560,7 @@
     updateFarms(dt);
     updateTrade(dt);
     updateEmpire(dt);
+    updateWalls(dt);
     checkStageEnd(dt);
     updateAudio(dtReal);
     renderWater(paletteNow);
