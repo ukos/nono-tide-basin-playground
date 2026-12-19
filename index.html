@@ -123,7 +123,7 @@
   <div class="title-menu">
     <button id="btn-start" class="title-btn" type="button">はじめから</button>
   </div>
-  <p class="title-ver">sea-1.6</p>
+  <p class="title-ver">sea-1.7</p>
 </div>
 
 <div id="end-card">
@@ -266,10 +266,19 @@
   var STAGES = [
     { id: 'tutorial', label: 'チュートリアル', title: '灯りの港', houses: true, camp: false, port: true, canCollapse: false, islands: cart.islands },
     { id: 'stage1', label: '第一期', title: '移動する人々', houses: false, camp: true, port: false, canCollapse: true,
+      expandPop: 55, expandEach: 18,
       islands: [
         { x: 26, y: 30, radius: 13, hasVillage: true, lanternCount: 5, port: false, name: '大河のほとり' },
         { x: 49, y: 19, radius: 7, hasVillage: true, lanternCount: 3, port: false, name: '東の草原' },
         { x: 50, y: 48, radius: 5, hasVillage: false, lanternCount: 0, port: false, name: '南の小島' }
+      ] },
+    { id: 'stage2', label: '第二期', title: '農耕と定住', houses: true, camp: false, port: false, canCollapse: true, farm: true,
+      expandPop: 85, expandEach: 25,
+      causeExpand: '畑は盆を埋め、村々は実りを蓄えた。人々の暮らしは次の地平へ広がっていく',
+      islands: [
+        { x: 23, y: 31, radius: 15, hasVillage: true, lanternCount: 6, port: false, name: '平野の村' },
+        { x: 47, y: 19, radius: 9, hasVillage: true, lanternCount: 4, port: false, name: '丘の村' },
+        { x: 48, y: 47, radius: 5, hasVillage: false, lanternCount: 0, port: false, name: '南の小島' }
       ] }
   ];
   var curStage = STAGES[0], stageIdx = 0;
@@ -502,8 +511,28 @@
   }
   var SETTLE_COLORS = ['#ffd9a0', '#a8d8ff', '#ffc4b8', '#c2f0c2'];
   var settlements = [];
+  function pickFieldCells(S) {
+    var isl = S.isl, cells = [], gx, gy;
+    for (gy = Math.floor(isl.y - isl.r); gy <= isl.y + isl.r; gy++) {
+      for (gx = Math.floor(isl.x - isl.r); gx <= isl.x + isl.r; gx++) {
+        if (gx < 1 || gy < 1 || gx >= GW - 1 || gy >= GH - 1 || !isLandCell(gx, gy)) continue;
+        var dx = gx + 0.5 - isl.x, dy = gy + 0.5 - isl.y, d = Math.sqrt(dx * dx + dy * dy);
+        if (d < 1.8 || d > isl.r * 0.85) continue;
+        var nearHouse = S.houses.some(function (h) { var hx = h.x - (gx + 0.5), hy = h.y - (gy + 0.5); return hx * hx + hy * hy < 1.5; });
+        if (!nearHouse) cells.push({ gx: gx, gy: gy });
+      }
+    }
+    cells.sort(function () { return rnd() - 0.5; });
+    var picked = [];
+    for (var i = 0; i < cells.length && picked.length < 12; i++) {
+      var c = cells[i];
+      if (picked.every(function (p) { return Math.abs(p.gx - c.gx) > 1 || Math.abs(p.gy - c.gy) > 1; })) picked.push(c);
+    }
+    return picked;
+  }
+  var farmToldGlobal = false;
   function buildSettlements(logStart) {
-    settlements = []; people = []; milestoneIdx = 0;
+    settlements = []; people = []; milestoneIdx = 0; farmToldGlobal = false;
     islands.forEach(function (isl) {
       if (!isl.village) return;
       var base = isl.port ? 14 : (curStage.camp ? 11 : 9);
@@ -513,6 +542,10 @@
         houses: houses.filter(function (h) { var dx = h.x - isl.x, dy = h.y - isl.y; return dx * dx + dy * dy < isl.r * isl.r; }),
         lanternN: isl.lanterns || 0
       });
+      if (curStage.farm) {
+        var S = settlements[settlements.length - 1];
+        S.maxFields = 10; S.fieldCount = 0; S.fieldCells = pickFieldCells(S);
+      }
     });
     settlements.forEach(function (S) {
       var n = Math.round(S.pop);
@@ -520,13 +553,21 @@
       if (logStart) addChronicle(curStage.camp ? S.name + 'に人々の営みが始まった' : S.name + 'に集落が生まれた');
     });
   }
-  function settleCapacity(S) { return curStage.camp ? 18 + S.lanternN * 5 + S.houses.length * 7 : 24 + S.houses.length * 7 + S.lanternN * 2; }
+  function settleCapacity(S) {
+    var cap = curStage.camp ? 18 + S.lanternN * 5 + S.houses.length * 7 : 24 + S.houses.length * 7 + S.lanternN * 2;
+    if (S.fieldCount) cap += Math.floor(S.fieldCount) * 4;
+    return cap;
+  }
   var people = [];
   function spawnPerson(S) {
     var a = rnd() * Math.PI * 2, rr = S.isl.r * (0.15 + rnd() * 0.55);
     var P = { S: S, x: S.isl.x + Math.cos(a) * rr, y: S.isl.y + Math.sin(a) * rr, tx: 0, ty: 0,
               mode: 'idle', timer: rnd() * 2, phase: rnd() * Math.PI * 2, speed: 0.9 + rnd() * 0.5 };
     P.tx = P.x; P.ty = P.y;
+    if (S.fieldCells && S.fieldCount >= 1 && rnd() < 0.35) {
+      var fc = S.fieldCells[Math.floor(rnd() * Math.min(Math.floor(S.fieldCount), S.fieldCells.length))];
+      if (fc) { P.x = fc.gx + 0.5; P.y = fc.gy + 0.5; P.tx = P.x; P.ty = P.y; }
+    }
     people.push(P);
   }
   buildSettlements(true);
@@ -653,6 +694,33 @@
     endCard.style.display = 'none';
     if (stageIdx + 1 < STAGES.length) loadStage(stageIdx + 1, true);
   });
+  function updateFarms(dt) {
+    if (!curStage.farm) return;
+    var total = 0;
+    settlements.forEach(function (S) {
+      if (!S.fieldCells) return;
+      var target = Math.min(S.maxFields, S.pop / 5);
+      if (S.fieldCount < target) S.fieldCount = Math.min(target, S.fieldCount + dt * 0.045 * (0.35 + bridge.calmness));
+      total += Math.floor(S.fieldCount);
+    });
+    if (!farmToldGlobal && total >= 8) { farmToldGlobal = true; addChronicle('畑が盆に広がり、人々は実りを蓄え始めた'); }
+  }
+  function renderFields() {
+    if (!curStage.farm) return;
+    settlements.forEach(function (S) {
+      if (!S.fieldCells) return;
+      var n = Math.min(Math.floor(S.fieldCount), S.fieldCells.length);
+      for (var i = 0; i < n; i++) {
+        var c = S.fieldCells[i];
+        var cx = g2sX(c.gx), cy = g2sY(c.gy), s = cellPx * 0.92;
+        var ph = (simTime * 0.03 + i * 0.37 + S.isl.x * 0.01) % 1;
+        ctx.fillStyle = '#8a6b42';
+        ctx.fillRect(cx - s / 2, cy - s / 2, s, s);
+        ctx.fillStyle = ph < 0.5 ? '#79a84b' : '#d9b84a';
+        for (var r2 = -1; r2 <= 1; r2++) ctx.fillRect(cx + r2 * s * 0.28 - s * 0.05, cy - s * 0.36, s * 0.1, s * 0.72);
+      }
+    });
+  }
   function checkStageEnd(dt) {
     if (!started || stageEnded) return;
     var tot = totalPop();
@@ -661,8 +729,8 @@
       if (bridge.prosperity >= 0.95) endStage('flourish', '集落は栄え、灯りが盆の隅々まで届いた');
       return;
     }
-    if (stagePeakPop >= 55 && settlements.every(function (S) { return S.peak >= 18; })) {
-      endStage('expand', '人々は盆の端まで広がり、世界は盆を超え始めた');
+    if (stagePeakPop >= (curStage.expandPop || 55) && settlements.every(function (S) { return S.peak >= (curStage.expandEach || 18); })) {
+      endStage('expand', curStage.causeExpand || '人々は盆の端まで広がり、世界は盆を超え始めた');
       return;
     }
     if (curStage.canCollapse && stagePeakPop >= 20) {
@@ -980,6 +1048,8 @@
       ctx.ellipse(g2sX(isl.x), g2sY(isl.y) + cellPx * 0.55, isl.r * cellPx * 1.02, isl.r * cellPx * 0.94, 0, 0, Math.PI * 2);
       ctx.fill();
     });
+    // 畑（第二期・農耕）: 地面の層として木や家より先に描く
+    renderFields();
     // 木（スプライト優先、未読込時は従来の円描画）
     for (i = 0; i < trees.length; i++) {
       var T = trees[i];
@@ -1213,7 +1283,7 @@
   var STEP = 1 / 120;
   function getState(litCount) {
     return {
-      version: 'sea-1.6',
+      version: 'sea-1.7',
       started: started,
       basinId: cart.basinId,
       simTime: Math.round(simTime * 10) / 10,
@@ -1228,7 +1298,8 @@
       meanAbsH: Math.round(bridge.meanAbsH * 10000) / 10000,
       boatsOut: boatsOutCount(),
       population: Math.round(totalPop() * 10) / 10,
-      settlements: settlements.map(function (S) { return { name: S.name, pop: Math.round(S.pop * 10) / 10, peak: Math.round(S.peak * 10) / 10 }; }),
+      fields: settlements.reduce(function (a, S) { return a + Math.floor(S.fieldCount || 0); }, 0),
+      settlements: settlements.map(function (S) { return { name: S.name, pop: Math.round(S.pop * 10) / 10, peak: Math.round(S.peak * 10) / 10, fields: Math.floor(S.fieldCount || 0) }; }),
       peopleShown: people.length,
       chronicle: chronicle.slice(-8),
       stage: curStage.id,
@@ -1281,6 +1352,7 @@
     lastLit = updateLanterns(dt, paletteNow);
     updateBoats(dt);
     updatePeople(dt);
+    updateFarms(dt);
     checkStageEnd(dt);
     updateAudio(dtReal);
     renderWater(paletteNow);
