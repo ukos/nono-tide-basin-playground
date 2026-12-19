@@ -113,6 +113,7 @@
   .title-btn:active { transform: scale(0.97); }
   .title-ver { margin-top: 14px; font-size: 11px; letter-spacing: 0.18em; color: rgba(238,241,247,0.55); }
   body.not-started .hud-top, body.not-started .status-pill, body.not-started .hint, body.not-started .tilt-pad, body.not-started #chronicle { display: none; }
+  #tilt-note { position: fixed; left: 50%; bottom: 108px; transform: translateX(-50%); display: none; background: rgba(10, 20, 34, 0.92); color: #eef1f7; border: 1px solid rgba(230, 196, 110, 0.45); border-radius: 999px; padding: 8px 16px; font-size: 13px; letter-spacing: 0.04em; z-index: 35; white-space: nowrap; }
   #history-panel { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(4, 10, 18, 0.55); z-index: 40; }
   #history-panel .panel { width: min(520px, 92vw); max-height: 84vh; overflow-y: auto; background: rgba(10, 20, 34, 0.96); border: 1px solid rgba(230, 196, 110, 0.5); border-radius: 16px; padding: 22px; color: #eef1f7; }
   #history-panel h2 { margin: 0 0 12px; font-size: 19px; letter-spacing: 0.08em; }
@@ -131,7 +132,7 @@
     <button id="btn-continue" class="title-btn" type="button" style="display:none">つづきから</button>
     <button id="btn-history" class="title-btn" type="button">歴史を読む</button>
   </div>
-  <p class="title-ver">sea-2.7</p>
+  <p class="title-ver">sea-2.8</p>
 </div>
 
 <div id="end-card">
@@ -150,14 +151,17 @@
   </div>
 </div>
 
+<div id="tilt-note"></div>
+
 <div class="hud-top">
   <div class="title-box">
     <h1>TIDE BASIN ― <span id="basin-title">灯りの港</span></h1>
-    <p>水面をなぞる ／ 左下のパッドで盆を傾ける ／ ピンチで寄る</p>
+    <p>水面をなぞる ／ パッドや端末の傾きで盆を傾ける ／ ピンチで寄る</p>
   </div>
   <div class="controls">
     <button id="btn-audio" type="button">♪ OFF</button>
     <button id="btn-zoom" type="button">寄る</button>
+    <button id="btn-tilt" type="button">かたむき</button>
   </div>
 </div>
 
@@ -278,6 +282,44 @@
     try { var h = histRead(); h.push(rec); while (h.length > 60) h.shift(); store.setItem(HIST_KEY, JSON.stringify(h)); } catch (e) {}
   }
   var started = false;
+  var tiltSensorOn = false, tiltNeutral = null, tiltNoteTimer = 0;
+  var btnTilt = document.getElementById('btn-tilt');
+  var tiltNote = document.getElementById('tilt-note');
+  function showTiltNote(msg) {
+    tiltNote.textContent = msg; tiltNote.style.display = 'block';
+    clearTimeout(tiltNoteTimer);
+    tiltNoteTimer = setTimeout(function () { tiltNote.style.display = 'none'; }, 3200);
+  }
+  function enableTiltSensor() {
+    tiltSensorOn = true; tiltNeutral = null;
+    btnTilt.textContent = 'かたむき ON';
+    showTiltNote('端末の傾きで盆が傾きます。いまの持ち方が水平です');
+  }
+  btnTilt.addEventListener('click', function () {
+    if (tiltSensorOn) {
+      tiltSensorOn = false;
+      tiltTarget.x = 0; tiltTarget.y = 0;
+      tiltKnob.style.transform = 'translate(0px, 0px)';
+      btnTilt.textContent = 'かたむき';
+      return;
+    }
+    if (typeof DeviceOrientationEvent === 'undefined') { showTiltNote('この端末では傾き入力が使えません'); return; }
+    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+      DeviceOrientationEvent.requestPermission().then(function (res) {
+        if (res === 'granted') enableTiltSensor(); else showTiltNote('傾きセンサーの許可が得られませんでした');
+      }).catch(function () { showTiltNote('傾きセンサーの許可が得られませんでした'); });
+    } else { enableTiltSensor(); }
+  });
+  window.addEventListener('deviceorientation', function (e) {
+    if (!tiltSensorOn || e.gamma === null || e.gamma === undefined || e.beta === null || e.beta === undefined) return;
+    if (!tiltNeutral) { tiltNeutral = { g: e.gamma, b: e.beta }; return; }
+    var dg = e.gamma - tiltNeutral.g, db = e.beta - tiltNeutral.b;
+    function shape(v) { var a = Math.abs(v); if (a < 4) return 0; var s = Math.min(1, (a - 4) / 21); return v < 0 ? -s : s; }
+    tiltTarget.x = shape(dg);
+    tiltTarget.y = shape(db);
+    var rect = tiltPad.getBoundingClientRect(), maxR = rect.width * 0.36;
+    if (maxR > 0) tiltKnob.style.transform = 'translate(' + (tiltTarget.x * maxR) + 'px, ' + (tiltTarget.y * maxR) + 'px)';
+  });
   var btnStart = document.getElementById('btn-start');
   var btnContinue = document.getElementById('btn-continue');
   if (saveRead()) btnContinue.style.display = '';
@@ -2044,8 +2086,9 @@
   var STEP = 1 / 120;
   function getState(litCount) {
     return {
-      version: 'sea-2.7',
+      version: 'sea-2.8',
       started: started,
+      tiltSensor: tiltSensorOn,
       basinId: cart.basinId,
       simTime: Math.round(simTime * 10) / 10,
       dayPhase: Math.round(dayPhase * 1000) / 1000,
@@ -2100,7 +2143,7 @@
     simTime += dt;
     dayPhase = (dayPhase + dt / DAY_SEC) % 1;
     // キーボードの傾け（パッド操作中・APIオーバーライド中はそちら優先）
-    if (!padActive && !tiltManual) {
+    if (!padActive && !tiltManual && !tiltSensorOn) {
       var kx = 0, ky = 0;
       if (keys['arrowleft'] || keys['a']) kx -= 1;
       if (keys['arrowright']) kx += 1;
